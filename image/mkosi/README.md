@@ -198,9 +198,10 @@ loaded at every start by console-setup. Its service runs `setupcon` directly (a 
 package's own script tries to save into `/etc/console-setup`, which is read-only here, so it failed
 and the chosen layout never reached the console.
 
-**Languages.** Every word on these screens is in `installer-text.json`, in English (the approved
-design's copy), Dutch (formal: u) and French (vous); a test checks that every text exists in all three
-with the same values filled in, and the house style (no em dashes, no informal forms, sūveryn in lower
+**Languages.** Every word on these screens is in `installer-text/`, one file per language: English
+(`en.json`, the approved design's copy and the reference, with the note for translators), Dutch (`nl.json`,
+formal: u) and French (`fr.json`, vous). The installer reads every file there; a text a language lacks shows
+in English. A test checks that every text exists in all three with the same values filled in, and the house style (no em dashes, no informal forms, sūveryn in lower
 case mid-sentence). Sizes follow the language (17,0 GB; 17,0 Go), and the confirmation word too
 (ERASE, WISSEN, EFFACER). A model's description can be given in each language
 (`description_nl`, `description_fr` in its manifest); without one, the English shows. The installer
@@ -213,7 +214,7 @@ other part of sūveryn does (suveryn-tracker#160; [`messages`](../../messages/RE
 about, since the installer and the installed appliance's console meet the same situations. Its engine
 (`install`, `bundle`) speaks English on the command line and in its log, and gives the screens a code with the
 values (`Refused.code` and `.params`, `Invalid.code`); the screens word it in the chosen language from
-`installer-text.json`, where the entry for a code has the code as its key (`network.dns_missing`). They never
+`installer-text/<lang>.json`, where the entry for a code has the code as its key (`network.dns_missing`). They never
 recognise or show the English sentence.
 
 - **An installation that fails** answers the screens with a message (`{"failure": …}` on standard output):

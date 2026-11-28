@@ -466,11 +466,16 @@ def test_it_fits_an_80_by_25_console(console):
 
 
 # ---------------------------------------------------------------------------- Dutch and French
-TEXT = json.loads((LIB / "installer-text.json").read_text())
+# One file per language (suveryn-tracker#149), read back here as {key: {lang: text}}
+FILES = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((LIB / "installer-text").glob("*.json"))}
+TEXT = {key: {lang: words[key] for lang, words in FILES.items() if key in words} for key in FILES["en"]}
 
 
 def test_every_text_is_in_all_three_languages():
     import string
+    assert set(FILES) == {"en", "nl", "fr"} and not (LIB / "installer-text.json").exists()
+    for lang, words in FILES.items():  # no text a language has that English, the reference, doesn't
+        assert set(words) - {"_about"} == set(FILES["en"]) - {"_about"}, lang
     for key, entry in TEXT.items():
         if key.startswith("_"):
             continue
@@ -576,7 +581,7 @@ def test_a_problem_is_worded_by_its_code_in_the_chosen_language_never_from_engli
     ui = _ui_module(monkeypatch)
     source = UI.read_text(encoding="utf-8")
     assert " in error" not in source and "error[:" not in source and "re.search(r\"the gateway" not in source
-    words = json.loads((LIB / "installer-text.json").read_text(encoding="utf-8"))
+    words = TEXT
     for lang in ("en", "nl", "fr"):
         monkeypatch.setattr(ui, "LANG", lang)
         assert ui.model_problem("bundle.changed") == words["bundle.changed"][lang]
