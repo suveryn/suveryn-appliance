@@ -89,10 +89,11 @@ def test_no_service_keeps_a_word_of_its_own_for_a_failure():
 
 @needs_core
 def test_the_console_has_words_in_every_language_for_every_code_it_can_say():
-    """The console's language file (installer-text.json) words the registry's `network` and `bundle` areas and
+    """The console's language files (installer-text/<lang>.json) word the registry's `network` and `bundle` areas and
     an unplanned failure, each entry under its code and with the code's own values, and names no other code."""
     registry = json.loads(CORE_MESSAGES.with_suffix(".json").read_text(encoding="utf-8"))["codes"]
-    text = json.loads((CONSOLE / "installer-text.json").read_text(encoding="utf-8"))
+    files = {lang: json.loads((CONSOLE / "installer-text" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl", "fr")}
+    text = {key: {lang: words[key] for lang, words in files.items()} for key in files["en"] if key in files["nl"]}
     said = {code for code in registry if code.split(".")[0] in ("network", "bundle")} | {"system.internal"}
     assert len(said) >= 9
     assert {key for key in text if "." in key} == said

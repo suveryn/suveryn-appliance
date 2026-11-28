@@ -9,7 +9,7 @@ the appliance ID, support and the time. Then a menu:
     1  network details          3  the registration QR code (qrencode, half blocks)
     2  change network settings  4  restart       5  shut down
 
-The words are the installer's (installer-text.json), in the language chosen at installation. Built on
+The words are the installer's (installer-text/<lang>.json), in the language chosen at installation. Built on
 the installer's screens (installer-ui): the network change is its C4. For tests,
 SUVERYN_CONSOLE_FAKE names a JSON file that stands in for the machine (FakeConsole below).
 """

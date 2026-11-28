@@ -49,14 +49,14 @@ ENGINE = load("install")
 LOGS = load("install-log")  # every run of the installer leaves a folder on the stick's logs partition (#144)
 
 
-TEXT = json.loads((LIB / "installer-text.json").read_text())
+# One file per language (installer-text/<lang>.json, suveryn-tracker#149); English is the reference.
+TEXT = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((LIB / "installer-text").glob("*.json"))}
 LANG = "en"
 
 
 def t(key: str, **values) -> str:
-    """The text for key in the chosen language (installer-text.json), with {values} filled in."""
-    entry = TEXT[key]
-    return entry.get(LANG, entry["en"]).format(**values)
+    """The text for key in the chosen language (installer-text/<lang>.json), with {values} filled in."""
+    return TEXT.get(LANG, {}).get(key, TEXT["en"][key]).format(**values)
 
 
 def gb(n: int) -> str:
@@ -633,7 +633,7 @@ class Screen:
     def footer(self) -> list:
         """(key, what it does) for the bottom line; a key's own name translated where it has one."""
         names = {"Enter": "key_enter", "Esc": "key_esc", "Space": "key_space"}
-        return [(t(names[k]) if k in names else k, t(v) if v in TEXT else v) for k, v in self.keys]
+        return [(t(names[k]) if k in names else k, t(v) if v in TEXT["en"] else v) for k, v in self.keys]
 
     def __init__(self, app):
         self.app = app
@@ -966,7 +966,7 @@ def worded(message: dict | None) -> str | None:
     """A message, {code, params}, in the chosen language: the text file's entry of that code, with the code's
     parameters. None for a code the file has no words for, or when a value its sentence needs wasn't given."""
     code = (message or {}).get("code")
-    if not isinstance(code, str) or "." not in code or code not in TEXT:
+    if not isinstance(code, str) or "." not in code or code not in TEXT["en"]:
         return None
     try:
         return t(code, **{k: v for k, v in ((message or {}).get("params") or {}).items() if isinstance(k, str)})
