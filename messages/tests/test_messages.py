@@ -92,14 +92,16 @@ def test_the_console_has_words_in_every_language_for_every_code_it_can_say():
     """The console's language files (installer-text/<lang>.json) word the registry's `network` and `bundle` areas and
     an unplanned failure, each entry under its code and with the code's own values, and names no other code."""
     registry = json.loads(CORE_MESSAGES.with_suffix(".json").read_text(encoding="utf-8"))["codes"]
-    files = {lang: json.loads((CONSOLE / "installer-text" / f"{lang}.json").read_text(encoding="utf-8")) for lang in ("en", "nl", "fr")}
-    text = {key: {lang: words[key] for lang, words in files.items()} for key in files["en"] if key in files["nl"]}
+    # every language file there, so a language added later is checked too
+    files = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in sorted((CONSOLE / "installer-text").glob("*.json"))}
+    assert {"en", "nl", "fr"} <= set(files)
     said = {code for code in registry if code.split(".")[0] in ("network", "bundle")} | {"system.internal"}
     assert len(said) >= 9
-    assert {key for key in text if "." in key} == said
+    for lang, words in files.items():
+        assert {key for key in words if "." in key} == said, lang
     for code in said:
-        for lang in ("en", "nl", "fr"):
-            sentence = text[code][lang]
+        for lang, words in files.items():
+            sentence = words[code]
             assert set(re.findall(r"\{(\w+)\}", sentence)) == set(registry[code].get("params", {})), f"{code} {lang}"
 
 
