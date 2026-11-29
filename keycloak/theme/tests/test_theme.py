@@ -282,6 +282,17 @@ def test_account_console_keeps_orange_for_acting():
     assert ".pf-v5-c-form__group:has(.pf-v5-c-helper-text__item.pf-m-error) .pf-v5-c-form-control::before" in css
 
 
+def test_a_choice_of_one_shows_the_ink_dot_not_a_check():
+    """suveryn-tracker#286, #292: a check on its own is a system status; the chosen option of a select's
+    menu shows the brand's ink dot, as the chat UI's Chosen, also in forced colours."""
+    css = (SRC / "account" / "resources" / "css" / "account.css").read_text()
+    ink = "oklch(0.0900 0.0140 258.00)"
+    assert ".pf-v5-c-menu__item-select-icon svg { display: none; }" in css
+    dot = re.search(r"\.pf-v5-c-menu__item-select-icon::before \{(.*?)\}", css, re.S).group(1)
+    assert "width: 8px; height: 8px;" in dot and "border-radius: 50%" in dot and f"background: {ink}" in dot
+    assert re.search(r"@media \(forced-colors: active\) \{ \.pf-v5-c-menu__item-select-icon::before \{ background: CanvasText;", css)
+
+
 @pytest.mark.parametrize("lang, link", [("nl", "Terug naar de applicatie"), ("fr", "Retour à l''application")])
 def test_error_pages_name_the_back_link_as_the_link_reads(lang, link):
     """Keycloak's Dutch and French error texts named "Back to application" differently from the link itself."""
