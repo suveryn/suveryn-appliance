@@ -5,7 +5,8 @@
  * lightness, where the accent itself only reaches 2.9:1. Fonts are bundled (fonts/), nothing is loaded
  * from the internet. Colours are suveryn-brand's tokens v3.4, with what each colour means: orange for
  * acting only (buttons that act, links), teal for a system status only (the focus ring, a success's
- * check), ink for everything else, the menu's current item, required marks, warnings and errors included.
+ * check), ink for everything else, the menu's current item, a choice's dot, required marks, warnings and
+ * errors included.
  */
 @font-face { font-family: "Inter"; src: url("../fonts/Inter-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 @font-face { font-family: "Space Grotesk"; src: url("../fonts/SpaceGrotesk-Variable.woff2") format("woff2"); font-weight: 300 700; font-display: block; }
@@ -138,6 +139,14 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
 }
 .pf-v5-c-jump-links { --pf-v5-c-jump-links__item--m-current__link--before--BorderColor: oklch(0.0900 0.0140 258.00); }
 .pf-v5-c-jump-links__item.pf-m-current .pf-v5-c-jump-links__link::before { border-color: oklch(0.0900 0.0140 258.00); }
+
+/* the chosen option of a choice of one (a select's menu, as the language in Personal info): the brand's
+   ink dot, as the chat UI's Chosen, never PatternFly's check. A check on its own is a system status, a
+   ticked box a checkbox, a dot a choice of one (suveryn-brand guidelines; suveryn-tracker#286, #292).
+   In forced colours (Windows high contrast) the dot keeps the text's colour. */
+.pf-v5-c-menu__item-select-icon svg { display: none; }
+.pf-v5-c-menu__item-select-icon::before { content: ""; display: block; width: 8px; height: 8px; margin: 4px; border-radius: 50%; background: oklch(0.0900 0.0140 258.00); }
+@media (forced-colors: active) { .pf-v5-c-menu__item-select-icon::before { background: CanvasText; forced-color-adjust: none; } }
 
 /* the current item: an ink bar and bold text, in sub-menus too (PatternFly's is light blue there);
    navigation is never orange, as in the chat UI's Administration menu */
