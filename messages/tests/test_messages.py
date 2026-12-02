@@ -110,3 +110,26 @@ def test_the_console_shows_no_sentence_of_its_engine():
     ui = (CONSOLE / "installer-ui").read_text(encoding="utf-8") + (CONSOLE / "console-ui").read_text(encoding="utf-8")
     assert ".upper() + self.failed" not in ui and "detail=str(e)" not in ui
 
+
+
+def test_every_tool_hands_over_into_the_appliances_folder_where_it_exists(tmp_path, monkeypatch):
+    """The review of #295: loading this file is what points the backups, the clock, the console and the web setup
+    at the folder the gateway reads. Where the folder exists, the setting names it; where it doesn't (a developer's
+    machine), the setting is left alone; a setting already given (a test) wins. Run as the file is, with only the
+    folder's path moved into this test's own."""
+    source = TOOL.read_text()
+    real = 'REFERENCES = Path("/var/lib/suveryn/references")'
+    assert source.count(real) == 1
+
+    def loaded_with(folder):
+        namespace = {"__name__": "suveryn_messages", "__file__": str(TOOL)}
+        exec(compile(source.replace(real, f"REFERENCES = Path({str(folder)!r})"), str(TOOL), "exec"), namespace)
+        return os.environ.get("SUVERYN_REFERENCES_DIR")
+
+    folder = tmp_path / "references"
+    monkeypatch.delenv("SUVERYN_REFERENCES_DIR", raising=False)
+    assert loaded_with(folder) is None  # no folder: core's own default
+    folder.mkdir()
+    assert loaded_with(folder) == str(folder)
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(tmp_path / "given"))
+    assert loaded_with(folder) == str(tmp_path / "given")
