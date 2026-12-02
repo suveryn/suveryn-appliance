@@ -12,10 +12,11 @@ from suveryn_rag import old_office
 from suveryn_rag.reading import Unreadable
 import socket
 try:
-    socket.getaddrinfo("suveryn-test.example", 80)  # a name never registered: no answer either way, only the attempt
+    socket.getaddrinfo("suveryn-test.example", 80)  # a name never registered: a server reached says "no such name"
     lookup = "answered"
-except OSError as e:
-    lookup = type(e).__name__
+except socket.gaierror as e:
+    # EAI_AGAIN: no server could be reached; EAI_NONAME: one was, and answered (the lookup left the sandbox)
+    lookup = {socket.EAI_AGAIN: "no_server_reached", socket.EAI_NONAME: "server_answered"}.get(e.errno, f"gaierror {e.errno}")
 checked = {"sockets_refused": old_office.network_refused(), "lookup": lookup}
 try:
     out = old_office.convert(Path(path), kind, Path(work))

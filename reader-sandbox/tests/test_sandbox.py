@@ -139,7 +139,7 @@ def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothi
     try:
         linked = read("linked.doc", "doc")
         assert linked["sockets_refused"] is True and linked["converted"] == "document.docx"  # checked, not told
-        assert linked["lookup"] == "gaierror"  # the resolver's server is reached by a network socket: refused
+        assert linked["lookup"] == "no_server_reached"  # not even "no such name": no resolver was reached
         assert read("deck.ppt", "ppt")["converted"] == "document.pptx"
         time.sleep(0.5)
         assert heard == []  # the picture on the web was never fetched
