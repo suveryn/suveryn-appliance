@@ -163,8 +163,7 @@ READER_WRAPPER = "sudo -n -u suveryn-reader /opt/suveryn/bin/suveryn-reader-sand
 # Not SETENV or --preserve-env: SETENV would let the gateway pass the reader any variable.
 READER_ENV = "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OCR_JOBS CUDA_VISIBLE_DEVICES SUVERYN_READER_OFFLINE"
 # The gateway's settings for the sandboxed reader (reader-sandbox/README.md).
-# SUVERYN_READER_OFFLINE=1 tells core the reader has no network, which is true: the sandbox's seccomp filter refuses
-# every socket but local ones. Core then runs LibreOffice in it (the sandbox refuses the namespace core would make).
+# SUVERYN_READER_OFFLINE=1: the reader has no network, so core may run LibreOffice in it (reader-sandbox/README.md).
 READER_SETTINGS = {"SUVERYN_EXTRACT_WRAPPER": READER_WRAPPER, "SUVERYN_EXTRACT_INBOX": "/var/lib/suveryn/inbox",
                    "SUVERYN_EXTRACT_WORK_DIR": "/var/lib/suveryn/reader", "SUVERYN_READER_OFFLINE": "1"}
 

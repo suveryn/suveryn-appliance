@@ -57,12 +57,13 @@ jobs:
         # testing/regression-gap-analysis.md: the appliance's findings were in exactly these parts). The console's
         # screen tests want python3-pyte (a terminal to draw on) and skipped here without it. The stick's
         # partitions and the installer's log on a real FAT partition want sfdisk, mkfs.vfat and mtools (#144). The
-        # sandbox converts old Word and PowerPoint files with LibreOffice, as the image does (#293).
+        # sandbox converts old Word and PowerPoint files with LibreOffice through core's own code, as the image
+        # does (#293; core's old_office needs olefile).
         run: |
           sudo apt-get update -qq
           pgvector=$(apt-cache search --names-only '^postgresql-[0-9]+-pgvector$' | awk '{print $1}' | sort -V | tail -1)
           sudo apt-get install -y -qq python3-pytest python3-yaml python3-seccomp python3-pyte age zstd dnsmasq iproute2 \
-            fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui \
+            fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui python3-olefile \
                                       postgresql postgresql-contrib "$pgvector"
           sudo systemctl start postgresql
           sudo -u postgres psql -c "select version()"

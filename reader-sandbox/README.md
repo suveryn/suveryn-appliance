@@ -9,7 +9,7 @@ operating-system side (suveryn-tracker#15):
 |---|---|
 | `suveryn-reader-sandbox` | The wrapper suveryn-core starts the reader with (`SUVERYN_EXTRACT_WRAPPER`). |
 | `provision-reader.sh` | Creates the reader's user, group and folders, and installs python3-seccomp. Idempotent. |
-| `tests/` | Checks the sandbox from the inside (`probe.py`), as root on Linux. |
+| `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. |
 
 ## What the sandbox does
 
@@ -45,9 +45,11 @@ SUVERYN_READER_OFFLINE=1                              # true here: the filter re
 (Writer and Impress without a GUI, from Ubuntu's packages) inside the reader, so inside this sandbox (#293). Core
 would run LibreOffice in a network namespace of its own, which the filter refuses (`unshare`); it then runs
 LibreOffice only when told the reader has no network, `SUVERYN_READER_OFFLINE=1`. That is true here: the filter
-refuses every socket but local ones, LibreOffice's children included. `tests/` shows it: a .doc that names a
-picture on the web is converted inside the sandbox and nothing is fetched (with the filter's socket rule taken out,
-the same test hears the fetch).
+refuses every socket but local ones, LibreOffice's children included. `tests/` shows it with core's own code
+(`tests/old_office_run.py`): without the setting core refuses the file; with it, a .doc that names a picture on the web
+is converted inside the sandbox and nothing is fetched (with the filter's socket rule taken out, the same test hears
+the fetch). A machine restored from a backup made before this keeps that backup's gateway settings, without the setting,
+and refuses old Word and PowerPoint files until they are set again.
 
 A gateway running as root (the dev pod) is enough as is: the wrapper switches to `suveryn-reader`.
 A gateway running as its own user needs sudo to start the wrapper as the reader. With the sudoers lines
