@@ -881,3 +881,46 @@ def test_the_test_runner_waits_for_nginx_to_quit_before_anything_starts_it_again
     monkeypatch.setattr(p.time, "sleep", lambda s: None)
     p.stop_nginx()
     assert sent == [["nginx", "-s", "quit"]] and next(running, "done") == "done"  # returned once it had quit
+
+
+def test_the_gateway_is_told_where_references_are_handed_over_and_its_users_share_the_folders_group(monkeypatch, tmp_path):
+    """suveryn-tracker#295: the gateway reads (and removes) what every tool hands over for Status; it and the web
+    setup are members of the folder's group, which is made if missing."""
+    written = {}
+    monkeypatch.setattr(p, "ETC", tmp_path)
+    monkeypatch.setattr(p, "presets", lambda llms: "")
+    monkeypatch.setattr(p, "ca_bundle", lambda: tmp_path / "ca.pem")
+    monkeypatch.setattr(p, "hf_home", lambda: tmp_path / "hf")
+    monkeypatch.setattr(p, "write_env", lambda path, values, owner, header="": written.update(values))
+    monkeypatch.setattr(p, "read_only_system", lambda: True)
+    monkeypatch.setattr(p, "systemd_running", lambda: False)
+    p.configure("postgresql://x", {}, p.READER_SETTINGS, [{"id": "m", "default": True}])
+    assert written["SUVERYN_REFERENCES_DIR"] == str(p.REFERENCES) == "/var/lib/suveryn/references"
+
+    groups = {}
+    ran = []
+
+    class Group:
+        def __init__(self, members):
+            self.gr_mem, self.gr_gid = members, 990
+
+    def getgrnam(name):
+        if name not in groups:
+            raise KeyError(name)
+        return Group(groups[name])
+
+    def run(*cmd, **kw):
+        ran.append(cmd)
+        if cmd[0] == "groupadd":
+            groups[cmd[-1]] = []
+        elif cmd[0] == "usermod":
+            groups[cmd[2]].append(cmd[3])
+        return ""
+    monkeypatch.setattr(p.grp, "getgrnam", getgrnam)
+    monkeypatch.setattr(p, "run", run)
+    p.ensure_member("suveryn", p.REFERENCES_GROUP)
+    p.ensure_member("suveryn-setup", p.REFERENCES_GROUP)
+    p.ensure_member("suveryn", p.REFERENCES_GROUP)  # again: nothing more
+    assert groups == {"suveryn-references": ["suveryn", "suveryn-setup"]}
+    assert ran == [("groupadd", "--system", "suveryn-references"), ("usermod", "-aG", "suveryn-references", "suveryn"),
+                   ("usermod", "-aG", "suveryn-references", "suveryn-setup")]

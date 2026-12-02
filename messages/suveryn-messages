@@ -23,6 +23,14 @@ import sys
 from pathlib import Path
 
 CORE_MESSAGES = Path(os.environ.get("SUVERYN_CORE_MESSAGES", "/opt/suveryn/core/packages/harness/src/suveryn_harness/messages.py"))
+
+# Where a reference is handed over for Status (suveryn-tracker#295): the folder the gateway reads, made by the image
+# (tmpfiles) and by provisioning (`references_folder`), group suveryn-references, setgid. Every tool that loads this
+# file hands over there, unless the setting already says where (a test); on a machine without the folder (a
+# developer's), core's own default.
+REFERENCES = Path("/var/lib/suveryn/references")
+if "SUVERYN_REFERENCES_DIR" not in os.environ and REFERENCES.is_dir():
+    os.environ["SUVERYN_REFERENCES_DIR"] = str(REFERENCES)
 _core = None
 problem_loading = ""  # why core's module couldn't be read, for the service's log
 
@@ -66,11 +74,31 @@ def reference() -> str:
     return secrets.token_hex(4).upper()
 
 
-def unplanned(exc: BaseException) -> tuple[str, str]:
+def unplanned(exc: BaseException, part: str | None = None) -> tuple[str, str]:
     """For a failure nobody planned for: a reference, and where it was raised, for the log line that carries it:
-    core's ``unplanned``, the one place this is worked out, so the appliance's lines read as the gateway's. Where
-    core can't be read, a reference and "?": the type the caller adds still says what failed."""
+    core's ``unplanned``, the one place this is worked out, so the appliance's lines read as the gateway's. With
+    ``part`` (``backup``, ``restore``, ``setup``, ``clock``, ``console``), the reference is handed over for Status
+    too, with its log line (core's ``hand_over``; suveryn-tracker#295). Where core can't be read, a reference and
+    "?": the type the caller adds still says what failed, and the journal is the only place it is."""
     core = load()
     if core is not None and hasattr(core, "unplanned"):
-        return core.unplanned(exc)
+        try:
+            return core.unplanned(exc, part)
+        except Exception:  # noqa: BLE001 - handing over never fails the failure it reports
+            return core.unplanned(exc)
     return reference(), "?"
+
+
+def hand_over(ref: str, part: str, exc: BaseException | None = None) -> bool:
+    """Hand over a reference the tool made itself (a ``system.internal`` it raised on purpose) for Status, with
+    where it was raised and, when it came from another exception, that one's type: core's ``hand_over``. Never
+    fails the tool: False where it can't be handed over, and the journal's line still has the reference."""
+    core = load()
+    if core is None or not hasattr(core, "hand_over"):
+        return False
+    try:
+        cause = exc.__cause__ or exc.__context__ if exc is not None else None
+        where = core.unplanned(exc)[1] if exc is not None else None  # the place only: its own reference is dropped
+        return core.hand_over(ref, part, error=type(cause).__name__ if cause else None, where=where)
+    except Exception:  # noqa: BLE001 - a folder, an older core, a reference not of core's shape
+        return False

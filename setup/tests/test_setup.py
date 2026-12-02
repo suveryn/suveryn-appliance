@@ -384,7 +384,14 @@ def test_there_is_one_list_of_messages_and_it_is_cores(s, tmp_path):
     assert r.returncode != 0 and "least length is above its most" in r.stderr
 
 
-def test_a_failure_nobody_planned_for_gives_a_reference_the_log_has_and_never_its_message(s, api, capfd, monkeypatch):
+def handed_over(folder: Path, ref: str) -> dict:
+    """A reference handed over for Status (suveryn-tracker#295), as the gateway will read it."""
+    return json.loads((folder / f"{ref}.json").read_text())
+
+
+def test_a_failure_nobody_planned_for_gives_a_reference_the_log_has_and_never_its_message(s, api, capfd, monkeypatch, tmp_path):
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(tmp_path / "references"))
+
     def broken(a):
         raise RuntimeError("the administrator's password is hunter2-and-more")
     monkeypatch.setattr(s, "check_network", broken)
@@ -397,6 +404,9 @@ def test_a_failure_nobody_planned_for_gives_a_reference_the_log_has_and_never_it
     line = next(ln for ln in log.splitlines() if f"internal {ref}" in ln)
     assert "PUT /setup/v1/answers/network" in line and "RuntimeError" in line and "broken" in line
     assert "hunter2" not in log
+    entry = handed_over(tmp_path / "references", ref)  # for Status, with its log line and nothing of the message
+    assert (entry["part"], entry["error"]) == ("setup", "RuntimeError") and "broken" in entry["where"]
+    assert "hunter2" not in json.dumps(entry)
     assert api("PUT", "answers/network", {"mode": "connected", "outgoing": "all"})[1]["params"]["ref"] != ref
     assert api("GET", "state")[0] == 200  # one failed request never stops setup
 
@@ -544,9 +554,10 @@ def test_a_failure_nobody_planned_for_in_the_answers_stops_provisioning_with_a_r
     assert step["state"] == "failed" and step["message"]["code"] == "system.internal" and step["message"]["params"]["ref"]
 
 
-def test_a_failure_nobody_planned_for_while_provisioning_fails_its_step_with_a_reference(s, api, fake_tools, monkeypatch, capfd):
+def test_a_failure_nobody_planned_for_while_provisioning_fails_its_step_with_a_reference(s, api, fake_tools, monkeypatch, capfd, tmp_path):
     """Never a screen that spins: an error past the answers (a models disk that can't be read) fails the step that
     was running, with a reference the journal and the provisioning log have, and never the error's message."""
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(tmp_path / "references"))
     fake_tools()
     answer_everything(api)
     api("POST", "provision", {})
@@ -564,12 +575,15 @@ def test_a_failure_nobody_planned_for_while_provisioning_fails_its_step_with_a_r
     log = (s.LOGS / "setup-provision.log").read_text()
     assert f"internal {ref}" in log and "notary-ghent" not in journal + log
     assert not (s.ANSWERS / "start").exists() and not s.SETUP_COMPLETE.exists()
+    entry = handed_over(tmp_path / "references", ref)  # for Status (#295)
+    assert (entry["part"], entry["error"]) == ("setup", "OSError") and "notary-ghent" not in json.dumps(entry)
 
 
 @pytest.mark.parametrize("job", ["restore_check", "restore_run"])
-def test_a_failure_nobody_planned_for_in_a_restore_ends_it_with_a_reference(s, api, monkeypatch, capfd, job):
+def test_a_failure_nobody_planned_for_in_a_restore_ends_it_with_a_reference(s, api, monkeypatch, capfd, job, tmp_path):
     """A restore's check or run that breaks in a way nobody planned for says so with a reference, and forgets the
     recovery key, rather than spinning on "checking" or "restoring"."""
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(tmp_path / "references"))
     api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE})
     if job == "restore_run":
         s.RESTORE.write_text(json.dumps({"state": "checked", "backup": {
@@ -588,6 +602,8 @@ def test_a_failure_nobody_planned_for_in_a_restore_ends_it_with_a_reference(s, a
     assert job != "restore_run" or [st["state"] for st in r["steps"]][0] == "failed"
     journal = capfd.readouterr().err
     assert f"internal {r['message']['params']['ref']}: " in journal and "ValueError" in journal and KEY not in journal
+    entry = handed_over(tmp_path / "references", r["message"]["params"]["ref"])  # for Status, as a restore (#295)
+    assert (entry["part"], entry["error"]) == ("restore", "ValueError") and KEY not in json.dumps(entry)
     assert not (s.ANSWERS / "recovery-key").exists() and not (s.ANSWERS / "restore-check").exists()
     assert not (s.ANSWERS / "restore-start").exists()  # never started again by its path unit
 

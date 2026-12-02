@@ -23,7 +23,8 @@ Both are refused while a time server keeps the clock (``timedatectl``'s ``NTPSyn
 The hardware clock is written afterwards (``hwclock --systohc``), so a restart keeps the correction. The request
 is deleted before anything else; the answer is in ``/var/lib/suveryn/clock/result.json`` (0644, no secret).
 A request that isn't acted on answers why as a code of suveryn-core's registry of messages (``failure``:
-``clock.synced``, ``clock.difference_out_of_range``, ``clock.busy``, ``clock.unavailable``), which the page words.
+``clock.synced``, ``clock.difference_out_of_range``, ``clock.busy``, ``clock.unavailable``), which the page words;
+one nobody planned for, ``system.internal`` with a reference, handed over for Status (suveryn-tracker#295).
 
 Moving the clock is not harmless: forward, the hourly sweep deletes closed cases whose keep period has
 passed, and old backups; back, an old two-step code is valid again. Hence the bounds here, whatever the gateway
@@ -186,6 +187,11 @@ def cmd_request(_a) -> int:
     except Refused as e:
         result.update(ok=False, failure=messages.said(e.code))
         detail = e.detail[:120]
+    except Exception as e:  # noqa: BLE001 - nobody planned for it: answered with a reference, never left waiting
+        # the reference is handed over for Status (suveryn-tracker#295); the journal has its type and place
+        ref, where = messages.unplanned(e, "clock")
+        result.update(ok=False, failure=messages.said("system.internal", ref=ref))
+        detail = f"internal {ref}: {type(e).__name__} at {where}"
     tmp = STATE / ".result.json.tmp"
     tmp.write_text(json.dumps(result) + "\n")
     os.chmod(tmp, 0o644)

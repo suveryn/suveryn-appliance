@@ -433,6 +433,21 @@ def test_the_services_folders_are_made_on_the_data_partition_as_provision_makes_
     assert lines[p.READER_SETTINGS["SUVERYN_EXTRACT_INBOX"]] == ["2750", "suveryn", "suveryn-reader"]
     assert lines[p.READER_SETTINGS["SUVERYN_EXTRACT_WORK_DIR"]] == ["0700", "suveryn-reader", "suveryn-reader"]
     assert "/var/lib/suveryn/postgresql-etc" in lines
+    # #295: where every tool hands a reference over for Status, the gateway reading and removing as the group
+    assert lines[str(p.REFERENCES)] == ["2770", "root", p.REFERENCES_GROUP]
+
+
+def test_references_are_handed_over_in_one_folder_the_gateway_and_the_web_setup_share_a_group_of():
+    """suveryn-tracker#295: the image, provisioning and the tools' loader name the same folder and group; the gateway
+    and the web setup are members (the other tools run as root), and the web setup may write there."""
+    p = provision()
+    sysusers = (SERVICES / "usr/lib/sysusers.d/suveryn.conf").read_text()
+    assert re.search(rf"^g {p.REFERENCES_GROUP} -$", sysusers, re.M) and re.search(rf"^m suveryn {p.REFERENCES_GROUP}$", sysusers, re.M)
+    assert f"m suveryn-setup {p.REFERENCES_GROUP}" in POSTINST and f"g {p.REFERENCES_GROUP} -" in POSTINST
+    unit = (REPO / "setup" / "systemd" / "suveryn-setup.service").read_text()
+    assert f"ReadWritePaths=-{p.REFERENCES}" in unit
+    loader = (REPO / "messages" / "suveryn-messages").read_text()
+    assert f'REFERENCES = Path("{p.REFERENCES}")' in loader
 
 
 def test_postgresqls_cluster_is_made_at_first_boot_not_in_the_image():

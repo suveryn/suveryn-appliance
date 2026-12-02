@@ -56,6 +56,7 @@ Python 3 standard library only.
 
 import argparse
 import base64
+import grp
 import hashlib
 import importlib.util
 import json
@@ -88,6 +89,7 @@ VERSIONS = json.loads((HERE / "versions.json").read_text())
 ETC = Path("/etc/suveryn")
 OPT = Path("/opt/suveryn")
 VAR = Path("/var/lib/suveryn")
+REFERENCES = VAR / "references"  # handed-over references for Status (#295; messages/suveryn-messages says the same)
 LOGS = Path("/var/log/suveryn")
 RUN = Path("/run/suveryn")
 KEYCLOAK = Path("/opt/keycloak")
@@ -304,6 +306,20 @@ def unit_installed(unit: str) -> bool:
         return False
 
 
+REFERENCES_GROUP = "suveryn-references"  # the folder references are handed over in (#295): the gateway and the web setup
+
+
+def ensure_member(user: str, group: str) -> None:
+    """``user`` in ``group``, made if missing (the image's sysusers.d does the same)."""
+    try:
+        grp.getgrnam(group)
+    except KeyError:
+        run("groupadd", "--system", group)
+        note(f"group {group} created")
+    if user not in grp.getgrnam(group).gr_mem:
+        run("usermod", "-aG", group, user)
+
+
 def ensure_user(name: str, home: Path | None = None) -> None:
     try:
         pwd.getpwnam(name)
@@ -430,6 +446,7 @@ def users() -> None:
     ensure_user("suveryn-llm")
     ensure_user("keycloak", KEYCLOAK)
     ensure_user("suveryn-dns")  # the appliance's resolver (network mode), after it drops root
+    ensure_member("suveryn", REFERENCES_GROUP)
     for d, owner, mode in ((ETC, "root", 0o755), (OPT / "bin", "root", 0o755), (VAR, "root", 0o755),
                            (VAR / "work", "suveryn", 0o700), (MODELS, "root", 0o755), (HF_HOME, "root", 0o755),
                            (LOGS, "root", 0o755)):
@@ -437,8 +454,13 @@ def users() -> None:
         pw = pwd.getpwnam(owner)
         os.chown(d, pw.pw_uid, pw.pw_gid)
         os.chmod(d, mode)
+    # Where every tool hands a reference over for Status, and the gateway reads and removes it (#295): the group's,
+    # setgid so every file is the group's (core's messages.hand_over writes it 0640); as the image's tmpfiles.d
+    REFERENCES.mkdir(parents=True, exist_ok=True)
+    os.chown(REFERENCES, 0, grp.getgrnam(REFERENCES_GROUP).gr_gid)
+    os.chmod(REFERENCES, 0o2770)
     note("suveryn (gateway), suveryn-llm (model server), keycloak, suveryn-dns (resolver); /etc/suveryn, /opt/suveryn, "
-         "/var/lib/suveryn")
+         "/var/lib/suveryn, its references folder")
 
 
 # ---------------------------------------------------------------------------- 5. PostgreSQL
@@ -1247,6 +1269,8 @@ def configure(db_url: str, oidc: dict[str, str], reader: dict[str, str], llms: l
                "SUVERYN_WORK_DIR": str(VAR / "work"), "HF_HOME": str(hf_home()),
                "SUVERYN_LLM_BASE_URL": "http://127.0.0.1:8080", "SUVERYN_LLM_DEFAULT_MODEL": default,
                "SUVERYN_OCR_JOBS": str(min(8, os.cpu_count() or 8)),
+               # Where the appliance's references are handed over for Status, the gateway's own too (#295)
+               "SUVERYN_REFERENCES_DIR": str(REFERENCES),
                # The certified packs (suveryn-packs, signed bundles): the playbooks beyond core's reference one.
                "SUVERYN_PACKS_DIR": str(PACKS),
                # Cases (suveryn-tracker#10): who sees a new case by default. "members": its members only
@@ -1922,6 +1946,7 @@ def web_setup() -> None:
     """The web setup (setup/): its user and units, so that the first start opens it (tracker #37)."""
     step("Web setup")
     ensure_user("suveryn-setup")
+    ensure_member("suveryn-setup", REFERENCES_GROUP)  # it hands its references over for Status (#295)
     for unit in SETUP_UNITS:
         shutil.copy2(REPO / "setup" / "systemd" / unit, f"/etc/systemd/system/{unit}")
     if systemd_running():
