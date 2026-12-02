@@ -61,10 +61,10 @@ def dirs(base, reader):
     return tmp_path, work, secret
 
 
-def sandboxed(cmd, work, user=None, env=None):
+def sandboxed(cmd, work, user=None, env=None, timeout=60, cwd=None):
     env = {"PATH": "/usr/bin:/bin", "SUVERYN_EXTRACT_WORK_DIR": str(work), **(env or {})}
     return subprocess.run(["/usr/bin/python3", str(WRAPPER), *cmd], env=env, capture_output=True, text=True,
-                          user=user, timeout=60)
+                          user=user, timeout=timeout, cwd=cwd)
 
 
 def test_the_reader_runs_as_its_own_user_without_network_or_secrets(dirs, reader):
@@ -88,6 +88,58 @@ def test_child_processes_are_sandboxed_too(dirs):
     inner = f"import subprocess,sys; sys.stdout.write(subprocess.run(['/usr/bin/python3','{tmp / 'probe.py'}','{secret}','{work}'],capture_output=True,text=True).stdout)"
     p = json.loads(sandboxed(["/usr/bin/python3", "-c", inner], work).stdout)
     assert p["inet_socket"] == "EACCES" and p["read_secret"] == "EACCES" and p["seccomp"] == "2"
+
+
+def test_libreoffice_converts_old_office_files_in_the_sandbox_and_fetches_nothing(dirs):
+    """suveryn-tracker#293: core turns .doc and .ppt into .docx and .pptx with LibreOffice in the reader. The sandbox
+    refuses the network namespace core would make, so the gateway tells the reader SUVERYN_READER_OFFLINE=1: true
+    because the filter refuses every socket but local ones. core's fixtures/linked.doc names a picture at
+    http://127.0.0.1:8765/linked.png, which LibreOffice with a network fetches (core's test_old_office.py); here,
+    sandboxed, both files convert and the server hears nothing. Needs LibreOffice and a suveryn-core checkout
+    (SUVERYN_CORE); CI has both and sets SUVERYN_REQUIRE_LIBREOFFICE, so it fails there rather than skip."""
+    import http.server
+    import threading
+    import time
+    soffice = shutil.which("soffice")
+    core = Path(os.environ.get("SUVERYN_CORE", HERE.parents[2] / "suveryn-core"))
+    fixtures = core / "packages" / "rag" / "tests" / "fixtures"
+    if not soffice or not (fixtures / "linked.doc").exists():
+        if os.environ.get("SUVERYN_REQUIRE_LIBREOFFICE"):
+            pytest.fail(f"needs LibreOffice ({soffice}) and suveryn-core's fixtures ({fixtures})")
+        pytest.skip("needs LibreOffice and a suveryn-core checkout (SUVERYN_CORE)")
+    tmp, work, _ = dirs
+    for name in ("linked.doc", "deck.ppt"):
+        shutil.copy(fixtures / name, tmp / name)
+        (tmp / name).chmod(0o644)
+    heard = []
+
+    class Listener(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the standard library's name
+            heard.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+        do_HEAD = do_OPTIONS = do_GET  # noqa: N815
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 8765), Listener)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        out = work / "converted"
+        convert = (f"{soffice} --headless --norestore --nolockcheck --nologo --nodefault "
+                   f"-env:UserInstallation=file://{work}/libreoffice --convert-to")  # --outdir after --convert-to, as core
+        r = sandboxed(["/bin/sh", "-c", f"{convert} 'docx:MS Word 2007 XML' --outdir {out} {tmp / 'linked.doc'} && "
+                                        f"{convert} 'pptx:Impress MS PowerPoint 2007 XML' --outdir {out} {tmp / 'deck.ppt'}"],
+                      work, timeout=300,
+                      cwd=tmp)  # the gateway's is /opt/suveryn/core, readable by the reader; LibreOffice's script enters it
+        time.sleep(0.5)
+        assert r.returncode == 0, r.stderr[-2000:]
+        assert (out / "linked.docx").stat().st_size > 0 and (out / "deck.pptx").stat().st_size > 0
+        assert heard == []  # the picture on the web was never fetched
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_it_refuses_rather_than_run_unsandboxed(dirs, reader):

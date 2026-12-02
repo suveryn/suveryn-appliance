@@ -38,7 +38,16 @@ The gateway's environment:
 SUVERYN_EXTRACT_WRAPPER=/opt/suveryn/bin/suveryn-reader-sandbox
 SUVERYN_EXTRACT_INBOX=/var/lib/suveryn/inbox          # owner the gateway, group suveryn-reader, 2750
 SUVERYN_EXTRACT_WORK_DIR=/var/lib/suveryn/reader      # owner suveryn-reader, 0700
+SUVERYN_READER_OFFLINE=1                              # true here: the filter refuses every network socket
 ```
+
+**Old Word and PowerPoint files** (.doc, .ppt): suveryn-core turns them into .docx and .pptx with LibreOffice
+(Writer and Impress without a GUI, from Ubuntu's packages) inside the reader, so inside this sandbox (#293). Core
+would run LibreOffice in a network namespace of its own, which the filter refuses (`unshare`); it then runs
+LibreOffice only when told the reader has no network, `SUVERYN_READER_OFFLINE=1`. That is true here: the filter
+refuses every socket but local ones, LibreOffice's children included. `tests/` shows it: a .doc that names a
+picture on the web is converted inside the sandbox and nothing is fetched (with the filter's socket rule taken out,
+the same test hears the fetch).
 
 A gateway running as root (the dev pod) is enough as is: the wrapper switches to `suveryn-reader`.
 A gateway running as its own user needs sudo to start the wrapper as the reader. With the sudoers lines
@@ -46,7 +55,7 @@ below, set `SUVERYN_EXTRACT_WRAPPER="sudo -n -u suveryn-reader /opt/suveryn/bin/
 ([`provision/suveryn-provision`](../provision/README.md) does both):
 
 ```text
-Defaults>suveryn-reader env_keep += "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OCR_JOBS CUDA_VISIBLE_DEVICES"
+Defaults>suveryn-reader env_keep += "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OCR_JOBS CUDA_VISIBLE_DEVICES SUVERYN_READER_OFFLINE"
 <gateway-user> ALL=(suveryn-reader) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *
 ```
 
