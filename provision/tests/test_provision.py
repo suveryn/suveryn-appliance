@@ -9,6 +9,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -916,3 +917,26 @@ def test_the_gateway_is_told_where_references_are_handed_over_and_its_users_shar
     assert groups == {"suveryn-references": ["suveryn", "suveryn-setup"]}
     assert ran == [("groupadd", "--system", "suveryn-references"), ("usermod", "-aG", "suveryn-references", "suveryn"),
                    ("usermod", "-aG", "suveryn-references", "suveryn-setup")]
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("groupadd"), reason="needs root, as provisioning runs")
+def test_the_references_folder_is_made_for_real_as_the_image_makes_it(tmp_path):
+    """#295: the folder made for real, in a group of the test's own (removed after): root's, setgid in the group,
+    nobody else in; made twice, the same; a file written there takes the group, so the gateway can read it."""
+    import grp
+    import secrets
+    import stat
+    group = f"suvtest-refs-{secrets.token_hex(3)}"
+    subprocess.run(["groupadd", "--system", group], check=True)
+    try:
+        folder = tmp_path / "references"
+        for _ in range(2):
+            p.references_folder(folder, group)
+        st = folder.stat()
+        assert stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o2770
+        assert (st.st_uid, st.st_gid) == (0, grp.getgrnam(group).gr_gid)
+        (folder / "7F3K-92QD.json").write_text("{}")
+        assert (folder / "7F3K-92QD.json").stat().st_gid == grp.getgrnam(group).gr_gid
+    finally:
+        subprocess.run(["groupdel", group], check=False)
+

@@ -440,6 +440,14 @@ def build_host_packages() -> None:
         note("all present")
 
 
+def references_folder(folder: Path = REFERENCES, group: str = REFERENCES_GROUP) -> None:
+    """Where every tool hands a reference over for Status, and the gateway reads and removes it (#295): the group's,
+    setgid so every file is the group's (core's messages.hand_over writes it 0640); as the image's tmpfiles.d."""
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chown(folder, 0, grp.getgrnam(group).gr_gid)
+    os.chmod(folder, 0o2770)
+
+
 def users() -> None:
     step("Users and folders")
     ensure_user("suveryn")
@@ -454,11 +462,7 @@ def users() -> None:
         pw = pwd.getpwnam(owner)
         os.chown(d, pw.pw_uid, pw.pw_gid)
         os.chmod(d, mode)
-    # Where every tool hands a reference over for Status, and the gateway reads and removes it (#295): the group's,
-    # setgid so every file is the group's (core's messages.hand_over writes it 0640); as the image's tmpfiles.d
-    REFERENCES.mkdir(parents=True, exist_ok=True)
-    os.chown(REFERENCES, 0, grp.getgrnam(REFERENCES_GROUP).gr_gid)
-    os.chmod(REFERENCES, 0o2770)
+    references_folder()
     note("suveryn (gateway), suveryn-llm (model server), keycloak, suveryn-dns (resolver); /etc/suveryn, /opt/suveryn, "
          "/var/lib/suveryn, its references folder")
 
