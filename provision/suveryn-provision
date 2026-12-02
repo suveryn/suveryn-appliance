@@ -140,6 +140,8 @@ RUNTIME_PACKAGES = [
     "nftables", "dnsmasq-base",
     "postgresql-{pg}", "postgresql-{pg}-pgvector", "openjdk-21-jre-headless",
     "tesseract-ocr", "tesseract-ocr-nld", "tesseract-ocr-fra", "tesseract-ocr-eng", "ghostscript", "poppler-utils",
+    # old Word and PowerPoint files (.doc, .ppt), turned into .docx and .pptx in the reader (core's old_office, #293)
+    "libreoffice-writer-nogui", "libreoffice-impress-nogui",
     "python3-seccomp", "nginx", "openssl", "sudo", "ca-certificates",
     # backups (backup/suveryn-backup, #33)
     "age", "zstd", "cifs-utils", "nfs-common",

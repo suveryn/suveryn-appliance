@@ -138,6 +138,9 @@ def test_the_reader_gets_its_variables_through_env_keep_not_preserve_env():
     assert "--preserve-env" not in p.READER_WRAPPER and "SETENV" not in p.READER_WRAPPER
     needed = {"HF_HOME", "SUVERYN_EXTRACT_WORK_DIR", "SUVERYN_OCR_JOBS"}  # suveryn-core's child_env keeps these
     assert needed <= set(p.READER_ENV.split())
+    # #293: core checks for itself that the reader has no network (suveryn-tracker#297): no setting says so
+    assert "SUVERYN_READER_OFFLINE" not in p.READER_ENV.split() and "SUVERYN_READER_OFFLINE" not in p.READER_SETTINGS
+    assert {"libreoffice-writer-nogui", "libreoffice-impress-nogui"} <= set(p.RUNTIME_PACKAGES)
 
 
 def test_a_failure_shows_the_lines_that_name_what_failed():

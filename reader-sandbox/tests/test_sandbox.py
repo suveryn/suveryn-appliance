@@ -61,10 +61,10 @@ def dirs(base, reader):
     return tmp_path, work, secret
 
 
-def sandboxed(cmd, work, user=None, env=None):
+def sandboxed(cmd, work, user=None, env=None, timeout=60, cwd=None):
     env = {"PATH": "/usr/bin:/bin", "SUVERYN_EXTRACT_WORK_DIR": str(work), **(env or {})}
     return subprocess.run(["/usr/bin/python3", str(WRAPPER), *cmd], env=env, capture_output=True, text=True,
-                          user=user, timeout=60)
+                          user=user, timeout=timeout, cwd=cwd)
 
 
 def test_the_reader_runs_as_its_own_user_without_network_or_secrets(dirs, reader):
@@ -88,6 +88,64 @@ def test_child_processes_are_sandboxed_too(dirs):
     inner = f"import subprocess,sys; sys.stdout.write(subprocess.run(['/usr/bin/python3','{tmp / 'probe.py'}','{secret}','{work}'],capture_output=True,text=True).stdout)"
     p = json.loads(sandboxed(["/usr/bin/python3", "-c", inner], work).stdout)
     assert p["inet_socket"] == "EACCES" and p["read_secret"] == "EACCES" and p["seccomp"] == "2"
+
+
+def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothing(dirs):
+    """suveryn-tracker#293: core's own old_office.convert, run inside the sandbox as the reader runs it, with no setting.
+    Core checks the network itself (suveryn-tracker#297): the filter refuses every socket but local ones, so core finds
+    every network socket refused and runs LibreOffice as it is; a name can't be looked up either. core's fixtures/linked.doc names a picture at http://127.0.0.1:8765/linked.png, which
+    LibreOffice with a network fetches (core's test_old_office.py); here the server must hear nothing. Needs
+    LibreOffice, python3-olefile and a suveryn-core checkout (SUVERYN_CORE); CI has them and sets
+    SUVERYN_REQUIRE_LIBREOFFICE, so it fails there rather than skip."""
+    import http.server
+    import threading
+    import time
+    core = Path(os.environ.get("SUVERYN_CORE", HERE.parents[2] / "suveryn-core"))
+    fixtures = core / "packages" / "rag" / "tests" / "fixtures"
+    have = shutil.which("soffice") and (fixtures / "linked.doc").exists() and \
+        subprocess.run(["/usr/bin/python3", "-c", "import olefile"], capture_output=True).returncode == 0
+    if not have:
+        if os.environ.get("SUVERYN_REQUIRE_LIBREOFFICE"):
+            pytest.fail(f"needs LibreOffice, python3-olefile and suveryn-core's fixtures ({fixtures})")
+        pytest.skip("needs LibreOffice, python3-olefile and a suveryn-core checkout (SUVERYN_CORE)")
+    assert b"http://127.0.0.1:8765/linked.png" in (fixtures / "linked.doc").read_bytes()  # what the test is about
+    tmp, work, _ = dirs
+    for name in ("linked.doc", "deck.ppt"):
+        shutil.copy(fixtures / name, tmp / name)
+        (tmp / name).chmod(0o644)
+    shutil.copy(HERE / "old_office_run.py", tmp / "old_office_run.py")
+    heard = []
+
+    class Listener(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the standard library's name
+            heard.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+        do_HEAD = do_OPTIONS = do_GET  # noqa: N815
+
+        def log_message(self, *args):
+            pass
+
+    def read(name, kind):
+        folder = work / name.replace(".", "-")
+        r = sandboxed(["/bin/sh", "-c", f"mkdir {folder} && exec /usr/bin/python3 {tmp / 'old_office_run.py'} {core} {tmp / name} {kind} {folder}"],
+                      work, timeout=300,
+                      cwd=tmp)  # the gateway's is /opt/suveryn/core, readable by the reader; LibreOffice's script enters it
+        assert r.returncode == 0, r.stderr[-2000:]
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    server = http.server.HTTPServer(("127.0.0.1", 8765), Listener)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        linked = read("linked.doc", "doc")
+        assert linked["sockets_refused"] is True and linked["converted"] == "document.docx"  # checked, not told
+        assert linked["lookup"] == "no_server_reached"  # not even "no such name": no resolver was reached
+        assert read("deck.ppt", "ppt")["converted"] == "document.pptx"
+        time.sleep(0.5)
+        assert heard == []  # the picture on the web was never fetched
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_it_refuses_rather_than_run_unsandboxed(dirs, reader):

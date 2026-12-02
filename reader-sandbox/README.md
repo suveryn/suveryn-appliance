@@ -9,7 +9,7 @@ operating-system side (suveryn-tracker#15):
 |---|---|
 | `suveryn-reader-sandbox` | The wrapper suveryn-core starts the reader with (`SUVERYN_EXTRACT_WRAPPER`). |
 | `provision-reader.sh` | Creates the reader's user, group and folders, and installs python3-seccomp. Idempotent. |
-| `tests/` | Checks the sandbox from the inside (`probe.py`), as root on Linux. |
+| `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. |
 
 ## What the sandbox does
 
@@ -39,6 +39,17 @@ SUVERYN_EXTRACT_WRAPPER=/opt/suveryn/bin/suveryn-reader-sandbox
 SUVERYN_EXTRACT_INBOX=/var/lib/suveryn/inbox          # owner the gateway, group suveryn-reader, 2750
 SUVERYN_EXTRACT_WORK_DIR=/var/lib/suveryn/reader      # owner suveryn-reader, 0700
 ```
+
+**Old Word and PowerPoint files** (.doc, .ppt): suveryn-core turns them into .docx and .pptx with LibreOffice
+(Writer and Impress without a GUI, from Ubuntu's packages) inside the reader, so inside this sandbox (#293). Core
+runs LibreOffice only where it has checked that LibreOffice can't reach a network (suveryn-tracker#297): here every
+network socket is refused (the filter refuses every socket but local ones, LibreOffice's children included), so core
+runs LibreOffice as it is; no setting is needed. `tests/` shows it with core's own code (`tests/old_office_run.py`):
+inside the sandbox core finds every socket refused, a .doc that names a picture on the web is converted and nothing is
+fetched, and a name can't be looked up (the resolver's server is reached by a network socket; the image has no
+`libnss-resolve`, the one way to look a name up through a local socket; to confirm on the image in a regression
+round). With the filter's socket rule taken out, core runs LibreOffice in a network namespace instead, or, where the
+sandbox still refuses one, refuses the file.
 
 A gateway running as root (the dev pod) is enough as is: the wrapper switches to `suveryn-reader`.
 A gateway running as its own user needs sudo to start the wrapper as the reader. With the sudoers lines
