@@ -24,9 +24,11 @@ UMask=0077
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 ProtectSystem=strict
-# Its answers folder, made by systemd as suveryn-setup (0700): the only place it can write.
+# Its answers folder, made by systemd as suveryn-setup (0700): the only place it can write, but for the folder
+# where a reference is handed over for Status (#295; its group's, which suveryn-setup is a member of).
 StateDirectory=suveryn/setup/answers
 StateDirectoryMode=0700
+ReadWritePaths=-/var/lib/suveryn/references
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

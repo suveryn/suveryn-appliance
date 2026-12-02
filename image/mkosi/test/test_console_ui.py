@@ -6,6 +6,7 @@ a pseudo-terminal and read with pyte, with a JSON file standing in for the machi
 
 import copy
 import json
+import os
 import time
 from pathlib import Path
 
@@ -125,6 +126,31 @@ def test_change_network_settings(console):
     assert change["name"] == "notary-brussels-02" and "DHCP=yes" in change["network"]
     assert "MulticastDNS=yes" in change["network"] and "MACAddress=52:54:00:12:34:56" in change["network"]
     assert "notary-brussels-02.local" in c.text
+
+
+def test_a_network_change_nobody_planned_to_fail_gives_a_reference_handed_over_for_status(console, tmp_path, monkeypatch):
+    """suveryn-tracker#295: the screen shows a reference, and the reference is handed over for Status as the
+    console's, with its type and place; never the exception's message (the decision's rule 5)."""
+    if not os.environ.get("SUVERYN_CORE"):
+        pytest.skip("needs a suveryn-core checkout (SUVERYN_CORE), as CI has: the reference is core's")
+    refs = tmp_path / "references"
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(refs))
+
+    def failing(m):
+        m["apply_fails"] = "/var/lib/suveryn/network: something about notary-brussels-01"
+    c = console(failing)
+    c.press("2")
+    c.wait("Change network settings")
+    c.press(ENTER)
+    for _ in range(50):
+        if list(refs.glob("*.json")):
+            break
+        time.sleep(0.1)
+    [handed] = list(refs.glob("*.json"))
+    entry = json.loads(handed.read_text())
+    assert (entry["part"], entry["code"], entry["error"]) == ("console", "system.internal", "OSError")
+    assert "console-ui" in entry["where"] and "notary-brussels" not in handed.read_text()
+    c.wait(entry["ref"])  # the same reference on the screen
 
 
 def test_change_network_back_changes_nothing(console):

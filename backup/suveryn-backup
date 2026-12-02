@@ -178,14 +178,28 @@ class Failed(Exception):
         return f"{self.code} {self.ref}" if self.ref else self.code
 
 
+PART = "backup"  # what is being done, for Status's list of references: part_of the command (main)
+
+
+def part_of(command: str) -> str:
+    """The part a command's references are listed under on Status (#295): a restore, and finding and checking the
+    backups a replacement may restore (the web setup's restore check), are ``restore``; the rest ``backup``."""
+    return "restore" if command in ("restore", "find", "check") else "backup"
+
+
 def failed(e: Exception) -> Failed:
     """Any failure as a ``Failed``: one nobody planned for becomes ``system.internal``, with a reference, the
-    exception's type and where it was raised for the journal. Never its message, which could name a path."""
+    exception's type and where it was raised for the journal. Never its message, which could name a path. Every
+    ``system.internal`` is handed over for Status here, once (suveryn-tracker#295): the one place every failure
+    passes before it is recorded or said."""
     if isinstance(e, Failed):
+        if e.ref and not getattr(e, "handed_over", False):
+            messages.hand_over(e.ref, PART, e)  # raised on purpose: where it was raised, and what caused it
+            e.handed_over = True
         return e
-    ref, where = messages.unplanned(e)
+    ref, where = messages.unplanned(e, PART)
     failure = Failed("system.internal", f"unexpected {type(e).__name__} at {where}")
-    failure.ref = ref
+    failure.ref, failure.handed_over = ref, True
     return failure
 
 
@@ -1346,7 +1360,10 @@ def cmd_find(a) -> int:
         with Target(s) as own:
             mine, damaged = search(own, a.identity)
     except Failed as e:
+        e = failed(e)  # a reference is handed over for Status (#295), as every failure's is
         print(json.dumps({"found": False, "failure": e.failure()}) if a.json else f"find failed ({e.where()}): {e}")
+        if a.json:
+            print(f"find failed ({e.where()}): {e}", file=sys.stderr)
         return 1
     out = [{k: v for k, v in b.items() if k != "when"} for b in mine]
     bad = [{k: v for k, v in b.items() if k != "when"} for b in damaged]
@@ -1363,8 +1380,10 @@ def cmd_check(a) -> int:
                 manifest = unpack(file, a.identity, Path(d))
                 counts = check_dumps(Path(d), manifest)
             except Failed as e:
+                e = failed(e)  # a reference is handed over for Status (#295)
                 if a.json:
                     print(json.dumps({"usable": False, "failure": e.failure()}))
+                    print(f"not usable ({e.where()}): {e}", file=sys.stderr)
                 else:
                     say(f"not usable ({e.where()}): {e}")
                 return 1
@@ -1379,7 +1398,9 @@ def cmd_check(a) -> int:
         return on_target(a, act)
     except Failed as e:
         if a.json:
+            e = failed(e)  # a reference is handed over for Status (#295)
             print(json.dumps({"usable": False, "failure": e.failure()}))
+            print(f"check failed ({e.where()}): {e}", file=sys.stderr)
             return 1
         raise
 
@@ -1601,7 +1622,7 @@ def swap_databases(databases: dict) -> None:
 
 
 def main() -> int:
-    global CONFIG, SHARE_SECRET
+    global CONFIG, SHARE_SECRET, PART
     ap = argparse.ArgumentParser(prog="suveryn-backup", description=__doc__.splitlines()[0])
     ap.add_argument("--settings", type=Path, help=f"the backup settings to use (default {CONFIG}): the web setup's "
                     "restore gives the target the office's backups are on")
@@ -1628,6 +1649,7 @@ def main() -> int:
         if name == "restore":
             p.add_argument("--yes", action="store_true", help="replace this appliance's data with the backup's")
     a = ap.parse_args()
+    PART = part_of(a.command)
     CONFIG = a.settings or CONFIG
     SHARE_SECRET = a.share_secret or SHARE_SECRET
     if a.command in ("run", "list", "restore", "key-test", "request") and os.geteuid() != 0 and ENV("SUVERYN_BACKUP_TEST") != "1":

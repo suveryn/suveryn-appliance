@@ -12,6 +12,9 @@ ConditionPathExists=/etc/suveryn/gateway.env
 [Service]
 User=suveryn
 Group=suveryn
+# Where every reference is handed over for Status, the gateway's own too (suveryn-tracker#295): in the unit, so a
+# gateway.env from before (a restored backup's) still has it
+Environment=SUVERYN_REFERENCES_DIR=/var/lib/suveryn/references
 EnvironmentFile=/etc/suveryn/gateway.env
 EnvironmentFile=-/etc/suveryn/network-mode.env
 WorkingDirectory=/opt/suveryn/core

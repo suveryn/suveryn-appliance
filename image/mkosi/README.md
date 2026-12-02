@@ -225,7 +225,8 @@ recognise or show the English sentence.
 - **When the log couldn't be written to the stick** there is nothing to look a reference up in, so the screen
   also shows the engine's last line as it is, as a technical line under the sentence.
 - **Network settings that couldn't be applied** on the installed appliance's console: a sentence with a
-  reference; the detail is in the journal (`journalctl -u suveryn-console`, the same reference).
+  reference; the exception's type and where it was raised are in the journal (`journalctl -u suveryn-console`,
+  the same reference), and the reference is handed over for Status as `console` ([`messages`](../../messages/README.md)).
 
 ### The unlock screen (C8b)
 

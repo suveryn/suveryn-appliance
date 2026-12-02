@@ -56,6 +56,7 @@ Python 3 standard library only.
 
 import argparse
 import base64
+import grp
 import hashlib
 import importlib.util
 import json
@@ -88,6 +89,7 @@ VERSIONS = json.loads((HERE / "versions.json").read_text())
 ETC = Path("/etc/suveryn")
 OPT = Path("/opt/suveryn")
 VAR = Path("/var/lib/suveryn")
+REFERENCES = VAR / "references"  # handed-over references for Status (#295; messages/suveryn-messages says the same)
 LOGS = Path("/var/log/suveryn")
 RUN = Path("/run/suveryn")
 KEYCLOAK = Path("/opt/keycloak")
@@ -304,6 +306,20 @@ def unit_installed(unit: str) -> bool:
         return False
 
 
+REFERENCES_GROUP = "suveryn-references"  # the folder references are handed over in (#295): the gateway and the web setup
+
+
+def ensure_member(user: str, group: str) -> None:
+    """``user`` in ``group``, made if missing (the image's sysusers.d does the same)."""
+    try:
+        grp.getgrnam(group)
+    except KeyError:
+        run("groupadd", "--system", group)
+        note(f"group {group} created")
+    if user not in grp.getgrnam(group).gr_mem:
+        run("usermod", "-aG", group, user)
+
+
 def ensure_user(name: str, home: Path | None = None) -> None:
     try:
         pwd.getpwnam(name)
@@ -424,12 +440,21 @@ def build_host_packages() -> None:
         note("all present")
 
 
+def references_folder(folder: Path = REFERENCES, group: str = REFERENCES_GROUP) -> None:
+    """Where every tool hands a reference over for Status, and the gateway reads and removes it (#295): the group's,
+    setgid so every file is the group's (core's messages.hand_over writes it 0640); as the image's tmpfiles.d."""
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chown(folder, 0, grp.getgrnam(group).gr_gid)
+    os.chmod(folder, 0o2770)
+
+
 def users() -> None:
     step("Users and folders")
     ensure_user("suveryn")
     ensure_user("suveryn-llm")
     ensure_user("keycloak", KEYCLOAK)
     ensure_user("suveryn-dns")  # the appliance's resolver (network mode), after it drops root
+    ensure_member("suveryn", REFERENCES_GROUP)
     for d, owner, mode in ((ETC, "root", 0o755), (OPT / "bin", "root", 0o755), (VAR, "root", 0o755),
                            (VAR / "work", "suveryn", 0o700), (MODELS, "root", 0o755), (HF_HOME, "root", 0o755),
                            (LOGS, "root", 0o755)):
@@ -437,8 +462,9 @@ def users() -> None:
         pw = pwd.getpwnam(owner)
         os.chown(d, pw.pw_uid, pw.pw_gid)
         os.chmod(d, mode)
+    references_folder()
     note("suveryn (gateway), suveryn-llm (model server), keycloak, suveryn-dns (resolver); /etc/suveryn, /opt/suveryn, "
-         "/var/lib/suveryn")
+         "/var/lib/suveryn, its references folder")
 
 
 # ---------------------------------------------------------------------------- 5. PostgreSQL
@@ -1289,8 +1315,9 @@ def install_service_units() -> None:
 
 # ---------------------------------------------------------------------------- services (systemd, or the test runner)
 def parse_unit(path: Path) -> dict:
-    """The few [Service] keys the test runner needs: User, EnvironmentFile (all), WorkingDirectory, ExecStart."""
-    unit: dict = {"env_files": []}
+    """The few [Service] keys the test runner needs: User, Environment and EnvironmentFile (all), WorkingDirectory,
+    ExecStart. As systemd does, a file's setting wins over the unit's own."""
+    unit: dict = {"env_files": [], "env": {}}
     section = None
     for raw in path.read_text().splitlines():
         line = raw.strip()
@@ -1300,6 +1327,8 @@ def parse_unit(path: Path) -> dict:
             k, v = line.split("=", 1)
             if k == "EnvironmentFile":
                 unit["env_files"].append((v.startswith("-"), Path(v.lstrip("-"))))
+            elif k == "Environment":
+                unit["env"].update(dict(pair.split("=", 1) for pair in v.split() if "=" in pair))
             elif k in ("User", "WorkingDirectory", "ExecStart"):
                 unit[k] = v
     return unit
@@ -1351,7 +1380,7 @@ def services(action: str) -> None:
             print(f"{name}: stopped")
         elif action == "start" and not alive:
             unit = parse_unit(Path(f"/etc/systemd/system/{name}.service"))
-            env = {"PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8"}
+            env = {"PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8", **unit["env"]}
             for optional, f in unit["env_files"]:
                 if f.exists() or not optional:
                     env.update(read_env(f))
@@ -1922,6 +1951,7 @@ def web_setup() -> None:
     """The web setup (setup/): its user and units, so that the first start opens it (tracker #37)."""
     step("Web setup")
     ensure_user("suveryn-setup")
+    ensure_member("suveryn-setup", REFERENCES_GROUP)  # it hands its references over for Status (#295)
     for unit in SETUP_UNITS:
         shutil.copy2(REPO / "setup" / "systemd" / unit, f"/etc/systemd/system/{unit}")
     if systemd_running():

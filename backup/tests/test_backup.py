@@ -968,6 +968,79 @@ def test_a_backup_that_fails_in_a_way_nobody_planned_for_is_recorded_with_a_refe
     unplanned_said(status["last_error"]["failure"], capsys.readouterr().out)
 
 
+def test_every_reference_a_backup_or_restore_gives_is_handed_over_for_status_once(tmp_path, monkeypatch):
+    """suveryn-tracker#295: a failure nobody planned for, and a ``system.internal`` the tool raises on purpose, are
+    handed over for Status with their part and log line, once each; never the exception's message."""
+    if not os.environ.get("SUVERYN_CORE"):
+        pytest.skip("needs a suveryn-core checkout (SUVERYN_CORE), as CI has: the reference is core's")
+    refs = tmp_path / "references"
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(refs))
+    b = load()
+
+    def handed() -> dict:
+        return {p.stem: json.loads(p.read_text()) for p in refs.glob("*.json")}
+
+    try:
+        broken()
+    except OSError as e:
+        unplanned = b.failed(e)
+    entry = handed()[unplanned.ref]
+    assert (entry["part"], entry["error"]) == ("backup", "OSError") and "broken" in entry["where"]
+    try:
+        try:
+            broken()
+        except OSError as e:
+            raise b.Failed("system.internal", "copying the files folder failed") from e
+    except b.Failed as e:
+        on_purpose = e
+    assert b.failed(on_purpose) is on_purpose and b.failed(on_purpose) is on_purpose  # twice: handed over once
+    entry = handed()[on_purpose.ref]
+    assert (entry["part"], entry["error"]) == ("backup", "OSError") and "test_backup.py" in entry["where"]
+    assert b.failed(b.Failed("backup.disk_full", "full")).ref is None and len(handed()) == 2  # a code: no reference
+    monkeypatch.setattr(b, "PART", "restore")  # as main sets it for a restore
+    restoring = b.failed(KeyError("Peeters"))
+    assert handed()[restoring.ref]["part"] == "restore"
+    assert not any("notary-ghent" in p.read_text() or "Peeters" in p.read_text() for p in refs.glob("*.json"))
+
+
+def test_a_restore_checks_references_are_handed_over_as_the_restores(tmp_path, monkeypatch, capsys):
+    """The review of #295: finding and checking the backups a replacement may restore (the web setup's restore check,
+    with --json) printed a reference that was handed over nowhere. Through main, as the web setup runs it: handed
+    over, as ``restore``."""
+    if not os.environ.get("SUVERYN_CORE"):
+        pytest.skip("needs a suveryn-core checkout (SUVERYN_CORE), as CI has: the reference is core's")
+    refs = tmp_path / "references"
+    monkeypatch.setenv("SUVERYN_REFERENCES_DIR", str(refs))
+    b = load()
+    assert [b.part_of(c) for c in ("restore", "find", "check", "run", "key-test", "request")] == \
+        ["restore", "restore", "restore", "backup", "backup", "backup"]
+
+    class Nowhere:
+        def __init__(self, s):
+            pass
+
+        def __enter__(self):
+            return tmp_path
+
+        def __exit__(self, *exc):
+            return False
+
+    def search(folder, identity):
+        try:
+            raise OSError("/media/usb/notary-ghent: an error nobody planned for")
+        except OSError as e:
+            raise b.Failed("system.internal", "listing the target failed") from e
+    monkeypatch.setattr(b, "settings", lambda for_writing=True: {"target": "usb"})
+    monkeypatch.setattr(b, "Target", Nowhere)
+    monkeypatch.setattr(b, "search", search)
+    monkeypatch.setattr(sys, "argv", ["suveryn-backup", "find", "--json", "--identity", str(tmp_path / "key")])
+    assert b.main() == 1
+    out = json.loads(capsys.readouterr().out)
+    ref = out["failure"]["params"]["ref"]
+    entry = json.loads((refs / f"{ref}.json").read_text())
+    assert (entry["part"], entry["error"]) == ("restore", "OSError") and "notary-ghent" not in json.dumps(entry)
+
+
 def test_a_request_or_key_test_that_fails_in_a_way_nobody_planned_for_is_still_answered(admin, tmp_path, monkeypatch, capsys):
     """The page waits for an answer: it gets one with a reference, never a wait that ends in 'unavailable'."""
     b, _ = admin

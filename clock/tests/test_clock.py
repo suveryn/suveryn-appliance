@@ -118,3 +118,34 @@ def test_the_answer_is_readable_by_the_gateway_whatever_the_umask(tmp_path):
     r = subprocess.run(["sh", "-c", f"umask 077 && exec {sys.executable} -I {TOOL} request"], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert state.stat().st_mode & 0o777 == 0o755 and (state / "result.json").stat().st_mode & 0o777 == 0o644
+
+
+def test_a_failure_nobody_planned_for_is_answered_with_a_reference_handed_over_for_status(tmp_path, monkeypatch):
+    """suveryn-tracker#295: before, the helper stopped with an exception and the page waited for an answer that
+    never came. Now it answers system.internal with a reference, and hands it over for Status with its log line;
+    never the exception's message."""
+    import importlib.machinery
+    import importlib.util
+
+    import pytest
+    if not os.environ.get("SUVERYN_CORE"):
+        pytest.skip("needs a suveryn-core checkout (SUVERYN_CORE), as CI has: the reference is core's")
+    requests, state, refs = tmp_path / "requests", tmp_path / "state", tmp_path / "references"
+    requests.mkdir()
+    (requests / "request.json").write_text(json.dumps({"id": "0123456789abcdef", "kind": "set", "offset_ms": 1000}))
+    for name, value in (("SUVERYN_CLOCK_REQUESTS", requests), ("SUVERYN_CLOCK_STATE", state), ("SUVERYN_REFERENCES_DIR", refs)):
+        monkeypatch.setenv(name, str(value))
+    loader = importlib.machinery.SourceFileLoader("suveryn_clock_unplanned", str(TOOL))
+    clock = importlib.util.module_from_spec(importlib.util.spec_from_loader("suveryn_clock_unplanned", loader))
+    loader.exec_module(clock)
+
+    def broken(_r):
+        raise KeyError("Peeters")  # nobody planned for it; its message must go nowhere
+    monkeypatch.setattr(clock, "act", broken)
+    assert clock.cmd_request(None) == 1
+    result = json.loads((state / "result.json").read_text())
+    assert result["ok"] is False and result["failure"]["code"] == "system.internal"
+    ref = result["failure"]["params"]["ref"]
+    handed = json.loads((refs / f"{ref}.json").read_text())
+    assert (handed["part"], handed["code"], handed["error"]) == ("clock", "system.internal", "KeyError")
+    assert "suveryn-clock" in handed["where"] and "Peeters" not in (refs / f"{ref}.json").read_text()

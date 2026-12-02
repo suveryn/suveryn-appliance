@@ -9,6 +9,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -881,3 +882,61 @@ def test_the_test_runner_waits_for_nginx_to_quit_before_anything_starts_it_again
     monkeypatch.setattr(p.time, "sleep", lambda s: None)
     p.stop_nginx()
     assert sent == [["nginx", "-s", "quit"]] and next(running, "done") == "done"  # returned once it had quit
+
+
+def test_the_gateway_is_told_where_references_are_handed_over_and_its_users_share_the_folders_group(monkeypatch, tmp_path):
+    """suveryn-tracker#295: the gateway reads (and removes) what every tool hands over for Status, by its unit, so a
+    gateway.env from before has it too; it and the web setup are members of the folder's group, made if missing."""
+    unit = p.parse_unit(HERE / "systemd" / "suveryn-gateway.service")  # as systemd and the test runner read it
+    assert unit["env"]["SUVERYN_REFERENCES_DIR"] == str(p.REFERENCES) == "/var/lib/suveryn/references"
+
+    groups = {}
+    ran = []
+
+    class Group:
+        def __init__(self, members):
+            self.gr_mem, self.gr_gid = members, 990
+
+    def getgrnam(name):
+        if name not in groups:
+            raise KeyError(name)
+        return Group(groups[name])
+
+    def run(*cmd, **kw):
+        ran.append(cmd)
+        if cmd[0] == "groupadd":
+            groups[cmd[-1]] = []
+        elif cmd[0] == "usermod":
+            groups[cmd[2]].append(cmd[3])
+        return ""
+    monkeypatch.setattr(p.grp, "getgrnam", getgrnam)
+    monkeypatch.setattr(p, "run", run)
+    p.ensure_member("suveryn", p.REFERENCES_GROUP)
+    p.ensure_member("suveryn-setup", p.REFERENCES_GROUP)
+    p.ensure_member("suveryn", p.REFERENCES_GROUP)  # again: nothing more
+    assert groups == {"suveryn-references": ["suveryn", "suveryn-setup"]}
+    assert ran == [("groupadd", "--system", "suveryn-references"), ("usermod", "-aG", "suveryn-references", "suveryn"),
+                   ("usermod", "-aG", "suveryn-references", "suveryn-setup")]
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("groupadd"), reason="needs root, as provisioning runs")
+def test_the_references_folder_is_made_for_real_as_the_image_makes_it(tmp_path):
+    """#295: the folder made for real, in a group of the test's own (removed after): root's, setgid in the group,
+    nobody else in; made twice, the same; a file written there takes the group, so the gateway can read it."""
+    import grp
+    import secrets
+    import stat
+    group = f"suvtest-refs-{secrets.token_hex(3)}"
+    subprocess.run(["groupadd", "--system", group], check=True)
+    try:
+        folder = tmp_path / "references"
+        for _ in range(2):
+            p.references_folder(folder, group)
+        st = folder.stat()
+        assert stat.S_ISDIR(st.st_mode) and stat.S_IMODE(st.st_mode) == 0o2770
+        assert (st.st_uid, st.st_gid) == (0, grp.getgrnam(group).gr_gid)
+        (folder / "7F3K-92QD.json").write_text("{}")
+        assert (folder / "7F3K-92QD.json").stat().st_gid == grp.getgrnam(group).gr_gid
+    finally:
+        subprocess.run(["groupdel", group], check=False)
+

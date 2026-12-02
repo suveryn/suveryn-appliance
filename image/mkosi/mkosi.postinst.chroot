@@ -91,7 +91,9 @@ find "$app" -name __pycache__ -prune -exec rm -rf {} +
 # Of the theme only its pin (check-prebuilt reads it); and the skeleton's man folder (mkosi.skeleton).
 [ -d "$app"/keycloak/theme ] && find "$app"/keycloak/theme -mindepth 1 -maxdepth 1 ! -name brand-lock.json -exec rm -rf {} +
 rm -rf /usr/share/man
-printf 'u suveryn-setup - "sūveryn web setup" /nonexistent /usr/sbin/nologin\n' > /usr/lib/sysusers.d/suveryn-setup.conf
+# The web setup hands its references over for Status (#295): a member of the folder's group.
+printf 'u suveryn-setup - "sūveryn web setup" /nonexistent /usr/sbin/nologin\ng suveryn-references -\nm suveryn-setup suveryn-references\n' \
+  > /usr/lib/sysusers.d/suveryn-setup.conf
 systemd-sysusers /usr/lib/sysusers.d/suveryn-setup.conf
 cp "$app"/setup/systemd/suveryn-setup.service "$app"/setup/systemd/suveryn-setup-provision.service \
    "$app"/setup/systemd/suveryn-setup-provision.path /usr/lib/systemd/system/
