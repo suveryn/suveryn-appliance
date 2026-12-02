@@ -10,8 +10,15 @@ sys.modules["suveryn_harness"] = harness
 sys.path.insert(0, f"{core}/packages/rag/src")
 from suveryn_rag import old_office
 from suveryn_rag.reading import Unreadable
+import socket
+try:
+    socket.getaddrinfo("suveryn-test.example", 80)  # a name never registered: no answer either way, only the attempt
+    lookup = "answered"
+except OSError as e:
+    lookup = type(e).__name__
+checked = {"sockets_refused": old_office.network_refused(), "lookup": lookup}
 try:
     out = old_office.convert(Path(path), kind, Path(work))
-    print(json.dumps({"converted": out.name, "size": out.stat().st_size}))
+    print(json.dumps({**checked, "converted": out.name, "size": out.stat().st_size}))
 except Unreadable as e:
-    print(json.dumps({"refused": e.code}))
+    print(json.dumps({**checked, "refused": e.code}))

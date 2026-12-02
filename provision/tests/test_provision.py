@@ -138,9 +138,8 @@ def test_the_reader_gets_its_variables_through_env_keep_not_preserve_env():
     assert "--preserve-env" not in p.READER_WRAPPER and "SETENV" not in p.READER_WRAPPER
     needed = {"HF_HOME", "SUVERYN_EXTRACT_WORK_DIR", "SUVERYN_OCR_JOBS"}  # suveryn-core's child_env keeps these
     assert needed <= set(p.READER_ENV.split())
-    # #293: the reader is told it has no network (the sandbox's filter refuses every socket but local ones), so core
-    # runs LibreOffice for old Word and PowerPoint files there; the setting must reach it through sudo
-    assert "SUVERYN_READER_OFFLINE" in p.READER_ENV.split() and p.READER_SETTINGS["SUVERYN_READER_OFFLINE"] == "1"
+    # #293: core checks for itself that the reader has no network (suveryn-tracker#297): no setting says so
+    assert "SUVERYN_READER_OFFLINE" not in p.READER_ENV.split() and "SUVERYN_READER_OFFLINE" not in p.READER_SETTINGS
     assert {"libreoffice-writer-nogui", "libreoffice-impress-nogui"} <= set(p.RUNTIME_PACKAGES)
 
 

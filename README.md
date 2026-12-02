@@ -30,6 +30,6 @@ Related: [suveryn-docs](https://github.com/suveryn/suveryn-docs) (installation a
 A regression round tests the appliance against the suveryn-core commit it pins (`provision/versions.json`).
 
 - **Round before:** the pod round of core aebf5bc, its `regression-<commit>-fixes` PR merged 5 November 2026 (here, PR #128), not on an appliance pin. The last rounds on one were the VM rounds of e0f2e26 and 9c97d76 (PRs #114 and #118), before the rule that a round must pass; no pass is recorded.
-- **Owed:** on core 8f4dc3d, the pin since 2 December 2026 (suveryn-tracker#293); it covers the pins it replaced. The pin before, 5743915, had a round on 25 November whose findings are fixed, but it never passed: no backup was restored onto a replacement machine (suveryn-tracker#188 says what ran and what is open).
+- **Owed:** on core ff00154, the pin since 2 December 2026 (suveryn-tracker#293); it covers the pins it replaced. The pin before, 5743915, had a round on 25 November whose findings are fixed, but it never passed: no backup was restored onto a replacement machine (suveryn-tracker#188 says what ran and what is open).
 
 The PR that moves the pin updates this record, and so does a round when it passes.

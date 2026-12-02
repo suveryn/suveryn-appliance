@@ -90,11 +90,10 @@ def test_child_processes_are_sandboxed_too(dirs):
     assert p["inet_socket"] == "EACCES" and p["read_secret"] == "EACCES" and p["seccomp"] == "2"
 
 
-def test_core_reads_old_office_files_in_the_sandbox_only_when_told_it_is_offline_and_fetches_nothing(dirs):
-    """suveryn-tracker#293: core's own old_office.convert, run inside the sandbox as the reader runs it. The sandbox
-    refuses the network namespace core would make (unshare), so core refuses an old Word or PowerPoint file unless the
-    reader is told SUVERYN_READER_OFFLINE=1, which the gateway's settings carry here: true, because the filter refuses
-    every socket but local ones. core's fixtures/linked.doc names a picture at http://127.0.0.1:8765/linked.png, which
+def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothing(dirs):
+    """suveryn-tracker#293: core's own old_office.convert, run inside the sandbox as the reader runs it, with no setting.
+    Core checks the network itself (suveryn-tracker#297): the filter refuses every socket but local ones, so core finds
+    every network socket refused and runs LibreOffice as it is; a name can't be looked up either. core's fixtures/linked.doc names a picture at http://127.0.0.1:8765/linked.png, which
     LibreOffice with a network fetches (core's test_old_office.py); here the server must hear nothing. Needs
     LibreOffice, python3-olefile and a suveryn-core checkout (SUVERYN_CORE); CI has them and sets
     SUVERYN_REQUIRE_LIBREOFFICE, so it fails there rather than skip."""
@@ -127,10 +126,10 @@ def test_core_reads_old_office_files_in_the_sandbox_only_when_told_it_is_offline
         def log_message(self, *args):
             pass
 
-    def read(name, kind, offline):
-        folder = work / f"{name}-{offline}"
+    def read(name, kind):
+        folder = work / name.replace(".", "-")
         r = sandboxed(["/bin/sh", "-c", f"mkdir {folder} && exec /usr/bin/python3 {tmp / 'old_office_run.py'} {core} {tmp / name} {kind} {folder}"],
-                      work, env={"SUVERYN_READER_OFFLINE": "1"} if offline else None, timeout=300,
+                      work, timeout=300,
                       cwd=tmp)  # the gateway's is /opt/suveryn/core, readable by the reader; LibreOffice's script enters it
         assert r.returncode == 0, r.stderr[-2000:]
         return json.loads(r.stdout.strip().splitlines()[-1])
@@ -138,9 +137,10 @@ def test_core_reads_old_office_files_in_the_sandbox_only_when_told_it_is_offline
     server = http.server.HTTPServer(("127.0.0.1", 8765), Listener)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        assert read("linked.doc", "doc", offline=False) == {"refused": "document.converter_unavailable"}  # not vouched for
-        assert read("linked.doc", "doc", offline=True)["converted"] == "document.docx"
-        assert read("deck.ppt", "ppt", offline=True)["converted"] == "document.pptx"
+        linked = read("linked.doc", "doc")
+        assert linked["sockets_refused"] is True and linked["converted"] == "document.docx"  # checked, not told
+        assert linked["lookup"] == "gaierror"  # the resolver's server is reached by a network socket: refused
+        assert read("deck.ppt", "ppt")["converted"] == "document.pptx"
         time.sleep(0.5)
         assert heard == []  # the picture on the web was never fetched
     finally:
