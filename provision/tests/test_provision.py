@@ -884,18 +884,10 @@ def test_the_test_runner_waits_for_nginx_to_quit_before_anything_starts_it_again
 
 
 def test_the_gateway_is_told_where_references_are_handed_over_and_its_users_share_the_folders_group(monkeypatch, tmp_path):
-    """suveryn-tracker#295: the gateway reads (and removes) what every tool hands over for Status; it and the web
-    setup are members of the folder's group, which is made if missing."""
-    written = {}
-    monkeypatch.setattr(p, "ETC", tmp_path)
-    monkeypatch.setattr(p, "presets", lambda llms: "")
-    monkeypatch.setattr(p, "ca_bundle", lambda: tmp_path / "ca.pem")
-    monkeypatch.setattr(p, "hf_home", lambda: tmp_path / "hf")
-    monkeypatch.setattr(p, "write_env", lambda path, values, owner, header="": written.update(values))
-    monkeypatch.setattr(p, "read_only_system", lambda: True)
-    monkeypatch.setattr(p, "systemd_running", lambda: False)
-    p.configure("postgresql://x", {}, p.READER_SETTINGS, [{"id": "m", "default": True}])
-    assert written["SUVERYN_REFERENCES_DIR"] == str(p.REFERENCES) == "/var/lib/suveryn/references"
+    """suveryn-tracker#295: the gateway reads (and removes) what every tool hands over for Status, by its unit, so a
+    gateway.env from before has it too; it and the web setup are members of the folder's group, made if missing."""
+    unit = p.parse_unit(HERE / "systemd" / "suveryn-gateway.service")  # as systemd and the test runner read it
+    assert unit["env"]["SUVERYN_REFERENCES_DIR"] == str(p.REFERENCES) == "/var/lib/suveryn/references"
 
     groups = {}
     ran = []

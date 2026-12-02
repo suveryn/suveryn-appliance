@@ -25,7 +25,7 @@ from pathlib import Path
 CORE_MESSAGES = Path(os.environ.get("SUVERYN_CORE_MESSAGES", "/opt/suveryn/core/packages/harness/src/suveryn_harness/messages.py"))
 
 # Where a reference is handed over for Status (suveryn-tracker#295): the folder the gateway reads, made by the image
-# (tmpfiles) and by provisioning (`references_folder`), group suveryn-references, setgid. Every tool that loads this
+# (tmpfiles) and by provisioning (its users()), group suveryn-references, setgid. Every tool that loads this
 # file hands over there, unless the setting already says where (a test); on a machine without the folder (a
 # developer's), core's own default.
 REFERENCES = Path("/var/lib/suveryn/references")

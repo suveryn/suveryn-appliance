@@ -6,6 +6,7 @@ a pseudo-terminal and read with pyte, with a JSON file standing in for the machi
 
 import copy
 import json
+import os
 import time
 from pathlib import Path
 
@@ -130,7 +131,6 @@ def test_change_network_settings(console):
 def test_a_network_change_nobody_planned_to_fail_gives_a_reference_handed_over_for_status(console, tmp_path, monkeypatch):
     """suveryn-tracker#295: the screen shows a reference, and the reference is handed over for Status as the
     console's, with its type and place; never the exception's message (the decision's rule 5)."""
-    import os
     if not os.environ.get("SUVERYN_CORE"):
         pytest.skip("needs a suveryn-core checkout (SUVERYN_CORE), as CI has: the reference is core's")
     refs = tmp_path / "references"

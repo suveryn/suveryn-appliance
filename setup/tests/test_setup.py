@@ -62,6 +62,7 @@ def load(tmp: Path, **env):
 
 @pytest.fixture
 def s(tmp_path, monkeypatch):
+    before = {k: v for k, v in os.environ.items() if k.startswith("SUVERYN_")}  # put back after: other folders' tests read them
     mod = load(tmp_path)
     facts = {"name": "notary-brussels-01", "language": "nl", "appliance": {"id": APPLIANCE, "fingerprint": "ab" * 32},
              "models": ["Qwen3.8-27B"]}
@@ -74,6 +75,7 @@ def s(tmp_path, monkeypatch):
     for k in list(os.environ):
         if k.startswith("SUVERYN_"):
             del os.environ[k]
+    os.environ.update(before)
 
 
 # ---------------------------------------------------------------------------- the administrator

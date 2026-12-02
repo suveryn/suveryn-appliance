@@ -1269,8 +1269,6 @@ def configure(db_url: str, oidc: dict[str, str], reader: dict[str, str], llms: l
                "SUVERYN_WORK_DIR": str(VAR / "work"), "HF_HOME": str(hf_home()),
                "SUVERYN_LLM_BASE_URL": "http://127.0.0.1:8080", "SUVERYN_LLM_DEFAULT_MODEL": default,
                "SUVERYN_OCR_JOBS": str(min(8, os.cpu_count() or 8)),
-               # Where the appliance's references are handed over for Status, the gateway's own too (#295)
-               "SUVERYN_REFERENCES_DIR": str(REFERENCES),
                # The certified packs (suveryn-packs, signed bundles): the playbooks beyond core's reference one.
                "SUVERYN_PACKS_DIR": str(PACKS),
                # Cases (suveryn-tracker#10): who sees a new case by default. "members": its members only
@@ -1313,8 +1311,9 @@ def install_service_units() -> None:
 
 # ---------------------------------------------------------------------------- services (systemd, or the test runner)
 def parse_unit(path: Path) -> dict:
-    """The few [Service] keys the test runner needs: User, EnvironmentFile (all), WorkingDirectory, ExecStart."""
-    unit: dict = {"env_files": []}
+    """The few [Service] keys the test runner needs: User, Environment and EnvironmentFile (all), WorkingDirectory,
+    ExecStart. As systemd does, a file's setting wins over the unit's own."""
+    unit: dict = {"env_files": [], "env": {}}
     section = None
     for raw in path.read_text().splitlines():
         line = raw.strip()
@@ -1324,6 +1323,8 @@ def parse_unit(path: Path) -> dict:
             k, v = line.split("=", 1)
             if k == "EnvironmentFile":
                 unit["env_files"].append((v.startswith("-"), Path(v.lstrip("-"))))
+            elif k == "Environment":
+                unit["env"].update(dict(pair.split("=", 1) for pair in v.split() if "=" in pair))
             elif k in ("User", "WorkingDirectory", "ExecStart"):
                 unit[k] = v
     return unit
@@ -1375,7 +1376,7 @@ def services(action: str) -> None:
             print(f"{name}: stopped")
         elif action == "start" and not alive:
             unit = parse_unit(Path(f"/etc/systemd/system/{name}.service"))
-            env = {"PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8"}
+            env = {"PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LANG": "C.UTF-8", **unit["env"]}
             for optional, f in unit["env_files"]:
                 if f.exists() or not optional:
                     env.update(read_env(f))
