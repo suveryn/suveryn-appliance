@@ -333,9 +333,11 @@ def test_password_field_and_eye_button_are_one_box_with_a_centred_icon():
     """The eye sat 3 px high (inline on the text baseline), and focus turned only the text part teal."""
     css = (SRC / "login" / "resources" / "css" / "suveryn.css").read_text()
     assert "display: inline-flex; align-items: center; justify-content: center;" in css  # icon centred in the button
-    assert ".pf-v5-c-input-group:has(.pf-m-control):focus-within .pf-v5-c-button.pf-m-control::after { border-color: var(--suv-teal-focus); }" \
-        in css.replace(",\n.suv-card .pf-v5-c-input-group:has(.pf-m-control):focus-within .pf-v5-c-button", "\n.suv-card .pf-v5-c-input-group:has(.pf-m-control):focus-within .pf-v5-c-button") \
-        or "focus-within .pf-v5-c-button.pf-m-control::after { border-color: var(--suv-teal-focus); }" in css
+    box = ".pf-v5-c-input-group:has(.pf-m-control):has(.pf-v5-c-form-control:focus-within)"  # the field's focus, not the button's
+    assert f"{box} .pf-v5-c-button.pf-m-control::after {{ border-color: var(--suv-teal-focus); }}" in css
+    assert f"{box} {{ border-radius: 6px; box-shadow: 0 0 0 3px" in css
+    # suveryn-tracker#306: the box never rings for any focus inside it, or the eye button would show two rings
+    assert ".pf-v5-c-input-group:has(.pf-m-control):focus-within" not in css
     assert ".pf-v5-c-button.pf-m-control::after { border-left-width: 0; }" in css  # no line between field and button
 
 def test_language_menu_has_a_fixed_spot_whatever_the_title():
