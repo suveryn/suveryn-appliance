@@ -46,6 +46,14 @@ def dev():
     return json.loads(data)
 
 
+def test_the_realm_is_from_the_core_the_appliance_installs():
+    """Two files name suveryn-core's commit: what provisioning installs and what the realm is built from.
+    Moved apart, an appliance would run one core with another's realm and password minimum (suveryn-tracker#223)."""
+    installed = json.loads((HERE.parents[1] / "provision" / "versions.json").read_text())["suveryn_core"]
+    assert LOCK["commit"] == installed["commit"]
+    assert LOCK["repo"].removesuffix(".git") == installed["repo"].removesuffix(".git")
+
+
 def build(dev, chat_secret="test-secret-not-real"):
     """The production realm, with the directory client's secret."""
     return build_realm.production_realm(dev, URL, chat_secret, "directory-secret", MIN)

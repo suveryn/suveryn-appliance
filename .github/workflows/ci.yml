@@ -47,6 +47,10 @@ jobs:
   tests:
     name: Every folder's tests (as a user, then as root)
     runs-on: ubuntu-latest
+    # uv installs the theme build's two packages here; what a job installs runs with a token that can only read
+    # (handbook: install scripts run only where no token can write).
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
 
@@ -58,12 +62,13 @@ jobs:
         # screen tests want python3-pyte (a terminal to draw on) and skipped here without it. The stick's
         # partitions and the installer's log on a real FAT partition want sfdisk, mkfs.vfat and mtools (#144). The
         # sandbox converts old Word and PowerPoint files with LibreOffice through core's own code, as the image
-        # does (#293; core's old_office needs olefile).
+        # does (#293; core's old_office needs olefile). The theme's tests import fontTools and defusedxml (#223).
         run: |
           sudo apt-get update -qq
           pgvector=$(apt-cache search --names-only '^postgresql-[0-9]+-pgvector$' | awk '{print $1}' | sort -V | tail -1)
           sudo apt-get install -y -qq python3-pytest python3-yaml python3-seccomp python3-pyte age zstd dnsmasq iproute2 \
             fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui python3-olefile \
+            python3-fonttools python3-defusedxml \
                                       postgresql postgresql-contrib "$pgvector"
           sudo systemctl start postgresql
           sudo -u postgres psql -c "select version()"
@@ -81,8 +86,24 @@ jobs:
           echo "suveryn-core at $(git -C "$HOME/suveryn-core" rev-parse --short HEAD)"
           echo "SUVERYN_CORE=$HOME/suveryn-core" >> "$GITHUB_ENV"
 
+      - name: The Keycloak theme, built
+        # One of the theme's tests reads the built theme and skipped without it. Built as suveryn-provision builds
+        # it: uv at the version provisioning installs, the build's own pinned packages, suveryn-brand at the commit
+        # in brand-lock.json with every file's SHA-256 checked.
+        run: |
+          pipx install "uv==$(python3 -c "import json; print(json.load(open('provision/versions.json'))['uv']['version'])")"
+          uv run -q keycloak/theme/build_theme.py
+
       - name: As a user (what a developer runs)
-        run: python3 -m pytest */tests image/packer/tests image/mkosi/test -q -p no:cacheprovider -rs
+        # The glob goes one folder deep, so Keycloak's two deeper test folders are named (#223).
+        # SUVERYN_REQUIRE_KEYCLOAK makes a skip under keycloak/ a failure (keycloak/conftest.py). Two
+        # files are left to the job that has what they need, and must run there: the focus test (a browser:
+        # theme-focus) and the live test (a Keycloak: keycloak).
+        run: |
+          SUVERYN_REQUIRE_KEYCLOAK=1 python3 -m pytest */tests image/packer/tests image/mkosi/test \
+            keycloak/realm/tests keycloak/theme/tests \
+            --deselect keycloak/theme/tests/test_focus.py --deselect keycloak/tests/test_live.py \
+            -q -p no:cacheprovider -rs
 
       - name: As root, with PostgreSQL (the sandbox, the network mode, the backups and their restore)
         # sudo drops the environment (-E isn't allowed here), so the variables go through env. The sandbox
@@ -91,8 +112,65 @@ jobs:
         run: |
           chmod o+x "$HOME" "$HOME/work"
           sudo env SUVERYN_CORE="$SUVERYN_CORE" SUVERYN_TEST_PG_HOST=/var/run/postgresql SUVERYN_TEST_PG_PORT=5432 \
-            SUVERYN_REQUIRE_LIBREOFFICE=1 \
-            python3 -m pytest */tests image/packer/tests image/mkosi/test -q -p no:cacheprovider -rs
+            SUVERYN_REQUIRE_LIBREOFFICE=1 SUVERYN_REQUIRE_KEYCLOAK=1 \
+            python3 -m pytest */tests image/packer/tests image/mkosi/test \
+            keycloak/realm/tests keycloak/theme/tests \
+            --deselect keycloak/theme/tests/test_focus.py --deselect keycloak/tests/test_live.py \
+            -q -p no:cacheprovider -rs
+
+  keycloak:
+    name: A real Keycloak signs the administrator in
+    # keycloak/tests/test_live.py: the Keycloak that provision/versions.json pins, set up as suveryn-provision
+    # sets it up (configuration, theme, realm, PostgreSQL, Java 21), shows our sign-in in three languages and
+    # signs the administrator in (suveryn-tracker#223). SUVERYN_REQUIRE_KEYCLOAK: nothing here may skip.
+    # The time limit is for a download that stalls: a run takes a few minutes.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Java 21 and PostgreSQL, as on the appliance
+        # The database's password is made here for this run and reaches nothing else.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq openjdk-21-jre-headless postgresql python3-pytest
+          sudo systemctl start postgresql
+          password=$(openssl rand -hex 16)
+          echo "::add-mask::$password"
+          sudo -u postgres psql -q -c "create role keycloak login password '$password'" -c "create database keycloak owner keycloak"
+          echo "SUVERYN_TEST_KEYCLOAK_DB_PASSWORD=$password" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64" >> "$GITHUB_ENV"
+          echo "/usr/lib/jvm/java-21-openjdk-amd64/bin" >> "$GITHUB_PATH"
+
+      - name: suveryn-core at the pinned commit
+        run: |
+          repo=$(python3 -c "import json; print(json.load(open('provision/versions.json'))['suveryn_core']['repo'])")
+          commit=$(python3 -c "import json; print(json.load(open('provision/versions.json'))['suveryn_core']['commit'])")
+          git clone --quiet "$repo" "$HOME/suveryn-core"
+          git -C "$HOME/suveryn-core" checkout --quiet "$commit"
+          echo "SUVERYN_CORE=$HOME/suveryn-core" >> "$GITHUB_ENV"
+
+      - name: The Keycloak theme, built
+        run: |
+          pipx install "uv==$(python3 -c "import json; print(json.load(open('provision/versions.json'))['uv']['version'])")"
+          uv run -q keycloak/theme/build_theme.py
+
+      - name: Which Keycloak archive
+        id: pin
+        run: echo "sha256=$(python3 -c "import json; print(json.load(open('provision/versions.json'))['keycloak']['sha256'])")" >> "$GITHUB_OUTPUT"
+
+      - name: The pinned Keycloak's archive, kept between runs
+        # Keyed on the SHA-256 in versions.json, and checked against it again every time it is used
+        # (keycloak/distribution.py), so a kept archive is trusted no more than a new one.
+        uses: actions/cache@v5
+        with:
+          path: ~/.cache/suveryn/keycloak
+          key: keycloak-${{ steps.pin.outputs.sha256 }}
+
+      - name: Our sign-in in three languages, and the administrator signs in
+        run: SUVERYN_REQUIRE_KEYCLOAK=1 python3 -m pytest keycloak/tests -q -p no:cacheprovider -rs
 
   theme-focus:
     name: The sign-in's focus rings, in a browser

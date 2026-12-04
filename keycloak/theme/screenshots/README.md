@@ -14,8 +14,9 @@ uv run --no-project --with playwright playwright install chromium       # once
 uv run --no-project --with playwright --with aiosmtpd keycloak/theme/screenshots/shoot.py
 ```
 
-Needs Java 21. Keycloak 26.8.0 is downloaded once into `.keycloak/` here (git-ignored); `KEYCLOAK_HOME`
-points at an unpacked Keycloak instead, `KEYCLOAK_VERSION` picks another release. The pages land in
+Needs Java 21. Keycloak is the release the appliance pins (`provision/versions.json`, through
+[`distribution.py`](../../distribution.py)), unpacked once into `.keycloak/` here (git-ignored);
+`KEYCLOAK_HOME` points at an unpacked Keycloak instead. The pages land in
 `out/` (git-ignored too): the comparison is made by the design chat, not stored here.
 
 `screenshots-realm.json` is the realm it imports: the theme, three languages with Dutch as the default,
