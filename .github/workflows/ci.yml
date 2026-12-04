@@ -98,8 +98,11 @@ jobs:
     name: The sign-in's focus rings, in a browser
     # keycloak/theme/tests/test_focus.py needs Playwright with its Chromium, which the tests job doesn't have
     # (it skips there). Here it must run: SUVERYN_REQUIRE_BROWSER makes a missing browser a failure, not a skip
-    # (suveryn-tracker#306). Both packages are pinned; Playwright's version fixes its Chromium build.
+    # (suveryn-tracker#306). Both packages are pinned; Playwright's version fixes its Chromium build. What they
+    # install runs with a token that can only read (handbook: install scripts run only where no token can write).
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - name: Playwright and its Chromium
