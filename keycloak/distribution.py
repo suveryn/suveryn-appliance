@@ -6,7 +6,8 @@
 The version, the address and the SHA-256 are provision/versions.json's, the same entry suveryn-provision
 installs from: nothing here names a version (suveryn-tracker#223). The archive is kept in
 ~/.cache/suveryn/keycloak (SUVERYN_KEYCLOAK_CACHE names another folder) and checked against the SHA-256
-every time it is used, kept or new; a download that fails or doesn't match is tried once more.
+every time it is unpacked, kept or new; a download that fails or doesn't match is tried once more. A folder
+already unpacked is used as it is.
 Python 3.11+, stdlib only.
 """
 

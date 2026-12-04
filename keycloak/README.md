@@ -35,6 +35,6 @@ SUVERYN_TEST_KEYCLOAK_DB_PASSWORD=only-for-this-test python3 -m pytest keycloak/
 
 `SUVERYN_TEST_KEYCLOAK_DB_URL` names a database elsewhere (a JDBC address). Without any of these the test
 skips. CI runs it on every pull request (the `keycloak` job) with `SUVERYN_REQUIRE_KEYCLOAK`, which makes
-every skip under `keycloak/` a failure ([`conftest.py`](conftest.py)): CI ran none of these tests for
-months, and a skip stays green (suveryn-tracker#223). Not covered: the eight pages one by one
+every skip under `keycloak/` a failure ([`conftest.py`](conftest.py)): a skip stays green
+(suveryn-tracker#223). Not covered: the eight pages one by one
 ([`theme/screenshots`](theme/screenshots/README.md)), and the password minimum as Keycloak enforces it.

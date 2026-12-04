@@ -95,8 +95,8 @@ jobs:
           uv run -q keycloak/theme/build_theme.py
 
       - name: As a user (what a developer runs)
-        # The glob goes one folder deep, so Keycloak's two deeper test folders are named: for months they never
-        # ran (#223). SUVERYN_REQUIRE_KEYCLOAK makes a skip under keycloak/ a failure (keycloak/conftest.py). Two
+        # The glob goes one folder deep, so Keycloak's two deeper test folders are named (#223).
+        # SUVERYN_REQUIRE_KEYCLOAK makes a skip under keycloak/ a failure (keycloak/conftest.py). Two
         # files are left to the job that has what they need, and must run there: the focus test (a browser:
         # theme-focus) and the live test (a Keycloak: keycloak).
         run: |
@@ -123,7 +123,9 @@ jobs:
     # keycloak/tests/test_live.py: the Keycloak that provision/versions.json pins, set up as suveryn-provision
     # sets it up (configuration, theme, realm, PostgreSQL, Java 21), shows our sign-in in three languages and
     # signs the administrator in (suveryn-tracker#223). SUVERYN_REQUIRE_KEYCLOAK: nothing here may skip.
+    # The time limit is for a download that stalls: a run takes a few minutes.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:

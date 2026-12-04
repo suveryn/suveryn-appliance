@@ -2,8 +2,8 @@
 
 CI sets SUVERYN_REQUIRE_KEYCLOAK. With it, a test under keycloak/ that skips (no suveryn-core at the pinned
 commit, no fontTools, no built theme, no Keycloak to start) fails with the reason it gave, and so does a
-test file that skips as a whole. Without it, on a developer's machine, they skip as before. The tests
-went unrun in CI for months because a skip stays green.
+test file that skips as a whole. Without it, on a developer's machine, they skip. A skip stays green, so
+where the tests must run it can't be allowed.
 """
 
 import os

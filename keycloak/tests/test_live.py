@@ -101,7 +101,7 @@ def run(*command, env: dict, what: str) -> None:
 @pytest.fixture(scope="module")
 def keycloak(tmp_path_factory):
     """A started Keycloak with the production realm; yields the realm's client secret for the gateway."""
-    java = shutil.which("java")
+    java = str(Path(os.environ["JAVA_HOME"]) / "bin" / "java") if os.environ.get("JAVA_HOME") else shutil.which("java")
     version = subprocess.run([java, "-version"], capture_output=True, text=True).stderr if java else ""
     if not re.search(r'version "21\.', version):
         pytest.skip("needs Java 21 on PATH, the appliance's (openjdk-21-jre-headless)")
@@ -122,6 +122,8 @@ def keycloak(tmp_path_factory):
     # Keycloak's own variables only: nothing else from this machine reaches it. KC_DB_URL is for a
     # PostgreSQL that isn't where keycloak.conf.example expects the appliance's.
     env = {"PATH": os.environ["PATH"], "HOME": str(work), "KC_DB_PASSWORD": db_password}
+    if os.environ.get("JAVA_HOME"):  # as provisioning gives kc.sh its Java
+        env["JAVA_HOME"] = os.environ["JAVA_HOME"]
     if os.environ.get("SUVERYN_TEST_KEYCLOAK_DB_URL"):
         env["KC_DB_URL"] = os.environ["SUVERYN_TEST_KEYCLOAK_DB_URL"]
     kc = home / "bin" / "kc.sh"
