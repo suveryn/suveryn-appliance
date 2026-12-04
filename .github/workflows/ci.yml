@@ -94,6 +94,22 @@ jobs:
             SUVERYN_REQUIRE_LIBREOFFICE=1 \
             python3 -m pytest */tests image/packer/tests image/mkosi/test -q -p no:cacheprovider -rs
 
+  theme-focus:
+    name: The sign-in's focus rings, in a browser
+    # keycloak/theme/tests/test_focus.py needs Playwright with its Chromium, which the tests job doesn't have
+    # (it skips there). Here it must run: SUVERYN_REQUIRE_BROWSER makes a missing browser a failure, not a skip
+    # (suveryn-tracker#306). Both packages are pinned; Playwright's version fixes its Chromium build.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Playwright and its Chromium
+        run: |
+          python3 -m venv "$HOME/venv"
+          "$HOME/venv/bin/pip" install --quiet pytest==9.1.1 playwright==1.63.0
+          "$HOME/venv/bin/playwright" install --with-deps chromium
+      - name: One focus ring on the password box
+        run: SUVERYN_REQUIRE_BROWSER=1 "$HOME/venv/bin/pytest" keycloak/theme/tests/test_focus.py -q -p no:cacheprovider -rs
+
   executable-bits:
     name: Scripts keep their executable bit
     runs-on: ubuntu-latest

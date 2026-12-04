@@ -1,11 +1,12 @@
 """One focus ring on the sign-in's password box (suveryn-tracker#306), as a browser draws it.
 
 Needs Playwright with its Chromium (uv run --with pytest --with playwright ...; playwright install chromium) and
-skips without. The page is the markup Keycloak's login theme gives a password field with its show-password button,
+skips without; CI's theme-focus job sets SUVERYN_REQUIRE_BROWSER, so it fails there rather than skip. The page is the markup Keycloak's login theme gives a password field with its show-password button,
 styled by this theme's stylesheet alone: the rules under test are all the theme's own. PatternFly draws a field's
 and a control button's border on a pseudo-element; one line here stands in for that, so the border's colour is read too.
 """
 
+import os
 from pathlib import Path
 
 import pytest
@@ -30,11 +31,19 @@ RESTING = {"box": False, "field": False, "edge": False, "button": False}
 
 @pytest.fixture(scope="module")
 def page():
-    sync_api = pytest.importorskip("playwright.sync_api")
+    required = bool(os.environ.get("SUVERYN_REQUIRE_BROWSER"))
+    try:
+        from playwright import sync_api
+    except ImportError:
+        if required:
+            raise
+        pytest.skip("Playwright isn't installed")
     with sync_api.sync_playwright() as p:
         try:
             browser = p.chromium.launch()
         except sync_api.Error as e:  # no Chromium on this machine
+            if required:
+                raise
             pytest.skip(f"Playwright's Chromium isn't installed: {e}")
         page = browser.new_page()
         page.set_content(PAGE.format(stand_in=STAND_IN, css=CSS.read_text(encoding="utf-8")))
