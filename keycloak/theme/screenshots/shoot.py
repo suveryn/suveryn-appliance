@@ -8,17 +8,19 @@ wide, in Dutch, the realm's default language. These are the "code" side of the d
     uv run --no-project --with playwright --with aiosmtpd keycloak/theme/screenshots/shoot.py
     (once: uv run --no-project --with playwright playwright install chromium)
 
-Needs Java 21 on PATH. Keycloak itself (the version in KEYCLOAK_VERSION) is downloaded once into
+Needs Java 21 on PATH. Keycloak itself is the one the appliance pins (provision/versions.json, through
+keycloak/distribution.py: downloaded once, checked against its SHA-256), unpacked into
 keycloak/theme/screenshots/.keycloak/ (git-ignored); set KEYCLOAK_HOME to use an unpacked Keycloak
 instead. Uses port 8180 and, for the "e-mail sent" page, a stand-in SMTP server on 2525. The theme must
 be built first (build_theme.py). No Docker.
 """
 from __future__ import annotations
-import json, os, shutil, subprocess, sys, tarfile, time, urllib.parse, urllib.request
+import os, shutil, subprocess, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-KEYCLOAK_VERSION = os.environ.get("KEYCLOAK_VERSION", "26.8.0")
+sys.path.insert(0, str(HERE.parents[1]))
+import distribution  # noqa: E402  (keycloak/distribution.py)
 PORT = 8180
 OUT = HERE / "out"
 JAR = HERE.parent / "build" / "suveryn-keycloak-theme.jar"
@@ -30,17 +32,7 @@ PAGES = ("a01-login", "a02-wrong-password", "a03-forgot-password", "a04-email-se
 def keycloak_home() -> Path:
     if os.environ.get("KEYCLOAK_HOME"):
         return Path(os.environ["KEYCLOAK_HOME"])
-    home = HERE / ".keycloak" / f"keycloak-{KEYCLOAK_VERSION}"
-    if not home.exists():
-        url = f"https://github.com/keycloak/keycloak/releases/download/{KEYCLOAK_VERSION}/keycloak-{KEYCLOAK_VERSION}.tar.gz"
-        print(f"downloading {url}", file=sys.stderr)
-        home.parent.mkdir(parents=True, exist_ok=True)
-        tgz = home.parent / "keycloak.tar.gz"
-        urllib.request.urlretrieve(url, tgz)
-        with tarfile.open(tgz) as t:
-            t.extractall(home.parent, filter="data")
-        tgz.unlink()
-    return home
+    return distribution.unpacked(HERE / ".keycloak")
 
 
 def start_keycloak(home: Path) -> subprocess.Popen:

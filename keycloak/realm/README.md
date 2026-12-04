@@ -81,4 +81,4 @@ With `sslRequired: all`, the gateway must reach Keycloak through its public http
 - every setting above arrived as intended, including the client's exact URLs, PKCE S256 and the admin-events expiry;
 - http requests to the realm were refused.
 
-**Read by Keycloak 26.8.0** (`kc.sh show-config`): `keycloak.conf.example` has no unknown or rejected settings. It has not been started in production mode, because the dev pod has no TLS proxy. Do that on the appliance image.
+**Started in production mode on every pull request** ([`../tests`](../tests/test_live.py)): the pinned Keycloak with `keycloak.conf.example`, this realm imported, and the administrator signed in.
