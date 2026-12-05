@@ -484,6 +484,15 @@ def test_every_text_is_in_all_three_languages():
         assert fields["nl"] == fields["en"] == fields["fr"], key  # the same {values} filled in
 
 
+def test_a_screen_says_a_thing_once():
+    """While installing, the title says so and the bottom line only that the keys are off; after setup, the
+    console's Setup row says it is closed and no sentence above it says so too (suveryn-tracker#317)."""
+    for lang in ("en", "nl", "fr"):
+        word = "nstall"   # install, geïnstalleerd, installation
+        assert word in TEXT["c6_title"][lang].lower() and word not in TEXT["c6_keys_off"][lang].lower(), lang
+    assert "c8_setup_closed" not in TEXT and "c8_setup_done" in TEXT
+
+
 def test_the_house_style():
     """No em dashes; formal Dutch (u, uw) and French (vous); sūveryn lower case mid-sentence."""
     import re
