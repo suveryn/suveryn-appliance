@@ -159,9 +159,7 @@ class Status(ui.Screen):
                       for a in p["addresses"][:1]]
         for a in addrs:
             c.add(("  › ", "accent"), (a, "strong"))
-        if st["setup_complete"]:
-            c.add((t("c8_setup_closed"), "dim"))
-        elif st.get("fingerprint"):
+        if not st["setup_complete"] and st.get("fingerprint"):   # once setup is complete, the Setup row says it is closed (suveryn-tracker#317)
             c.blank()
             # A 25-line console has no room for the long version in Dutch and French (Pod check of f0ff96c)
             short = self.app.scr.getmaxyx()[0] < 30

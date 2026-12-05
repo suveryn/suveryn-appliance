@@ -93,7 +93,9 @@ def test_c8_waiting_for_setup(console):
 def test_c8_setup_complete_and_recovery(console):
     c = console(lambda m: m["status"].update(setup_complete=True, unlocked_by="recovery-key", tpm_again=True))
     s = flat(c)
-    assert "The appliance is running." in s and "Setup is complete and no longer accepts connections." in s
+    assert "The appliance is running." in s
+    # that setup is closed is said once, in its row (suveryn-tracker#317)
+    assert "finished and closed" in s and "no longer accepts connections" not in s and s.lower().count("closed") == 1
     assert "unlocked with the recovery key, linked to the TPM again" in s and "fingerprint" not in s.lower()
 
 
