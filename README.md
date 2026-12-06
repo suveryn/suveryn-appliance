@@ -29,7 +29,8 @@ Related: [suveryn-docs](https://github.com/suveryn/suveryn-docs) (installation a
 
 A regression round tests the appliance against the suveryn-core commit it pins (`provision/versions.json`).
 
-- **Round before:** the pod round of core aebf5bc, its `regression-<commit>-fixes` PR merged 5 November 2026 (here, PR #128), not on an appliance pin. The last rounds on one were the VM rounds of e0f2e26 and 9c97d76 (PRs #114 and #118), before the rule that a round must pass; no pass is recorded.
-- **Owed:** on core c5b6e82, the pin since 5 December 2026 (suveryn-tracker#319); it covers the pins it replaced. The pin before, 5743915, had a round on 25 November whose findings are fixed, but it never passed: no backup was restored onto a replacement machine (suveryn-tracker#188 says what ran and what is open).
+- **Last round passed:** core c5b6e82 with this repository at 965b38a, 5–6 December 2026, on a rented VM with an RTX A6000 (Ubuntu 26.04): provisioning and the web setup, the test image's `run-vm-tests`, the appliance in a browser, core's GPU round with the packs and its e2e suite, and a backup restored through the web setup onto the same VM wiped back to `image` (suveryn-tracker#321 says what ran and what it found). The first round that passed; the ones before it never restored a backup (suveryn-tracker#188).
+
+**The restore on a test VM.** A VM provisioned with `suveryn-provision` keeps its settings in `/etc/suveryn` itself, so its backups hold the databases only and a restore brings back nobody who can sign in ([`backup/suveryn-backup`](backup/suveryn-backup), "Test machines"). Give it the data partition's layout before its setup: `/etc/suveryn`, `/etc/hostname` and `/etc/hosts`, and `/etc/nginx/sites-enabled/suveryn` as links into `/var/lib/suveryn` ([`image/mkosi/mkosi.postinst.chroot`](image/mkosi/mkosi.postinst.chroot)). A backup's manifest then lists the four folders.
 
 The PR that moves the pin updates this record, and so does a round when it passes.
