@@ -197,6 +197,12 @@ def test_built_files_can_never_be_committed(tmp_path):
     assert "secret" not in (HERE / "realm-lock.json").read_text()
 
 
+def test_a_realm_of_another_name_is_refused_since_the_administrators_default_role_is_named_after_it(dev):
+    """The web setup's administrator is given Keycloak's default role by its name, default-roles-<realm> (#128)."""
+    with pytest.raises(SystemExit, match="isn't named suveryn"):
+        build_realm.production_realm({**dev, "realm": "kantoor"}, URL, "c", "d", MIN)
+
+
 def test_the_chat_client_may_carry_the_persons_own_manage_account_and_nothing_more(dev):
     """suveryn-tracker#128: core's realm maps account's manage-account to the chat client, so the gateway keeps a
     person's interface language on their account with their own token. That one role is accepted, and not needed (a core

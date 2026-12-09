@@ -190,6 +190,8 @@ def administrator_user(name: str, email: str, password: str, password_min: int, 
 def verify(realm: dict, public_url: str, password_min: int) -> None:
     """Refuse a realm that doesn't meet the production rules, whatever the development realm says."""
     problems = []
+    if f"default-roles-{realm.get('realm')}" != DEFAULT_ROLE:  # Keycloak names the default role after the realm
+        problems.append(f"the realm isn't named {DEFAULT_ROLE.removeprefix('default-roles-')}: the administrator's {DEFAULT_ROLE} wouldn't exist")
     if realm.get("sslRequired") != "all":
         problems.append("sslRequired is not 'all'")
     if not (realm.get("eventsEnabled") and realm.get("adminEventsEnabled")):
