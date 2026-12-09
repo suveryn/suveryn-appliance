@@ -173,7 +173,7 @@ def main(argv: list[str]) -> int:
     m.add_argument("--kind", required=True, choices=bundle.KINDS)
     m.add_argument("--name", required=True)
     m.add_argument("--version", required=True)
-    m.add_argument("--title", help="shown by the installer (C3), e.g. 'Qwen3.8-27B'")
+    m.add_argument("--title", help="shown by the installer (C3), e.g. 'Qwen4 35B-A3B'")
     m.add_argument("--description", help="one line the installer shows under the title")
     m.add_argument("--description-nl", help="the same line in Dutch")
     m.add_argument("--description-fr", help="the same line in French")

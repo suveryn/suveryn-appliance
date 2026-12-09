@@ -28,8 +28,9 @@ nothing):
 6. **suveryn-core** at the commit in ``versions.json``, into ``/opt/suveryn/core`` (``uv sync
    --locked``), and its non-LLM models into ``/var/lib/suveryn/hf`` (``suveryn-fetch-models``).
 7. **llama-server** built from llama.cpp at the pinned commit (CUDA), and the LLM files from
-   suveryn-core's ``models/manifest.json``, each checked against its size and sha256: downloaded,
-   or copied from ``--models-from`` (physical media, for an air-gapped installation).
+   suveryn-core's ``models/manifest.json`` (a model may be several files), each checked against its size and
+   sha256: from an installed model bundle, downloaded, or copied from ``--models-from`` (physical media, for an
+   air-gapped installation).
 8. **Keycloak** at the pinned version (sha256 checked), the sūveryn theme (``keycloak/theme``) and
    the production realm (``keycloak/realm/build_realm.py``: sslRequired all, 180-day events, exact
    redirect URLs, a new client secret, 15-character passwords; with ``first-boot --administrator`` the
@@ -666,53 +667,75 @@ def cuda_libraries(dest: Path = CUDA_LIBS) -> list[str]:
 BUNDLES = VAR / "bundles"  # the signed bundles the installer copied from the stick (/usr/lib/suveryn/bundle, #36)
 
 
+def model_files(m: dict) -> list[dict]:
+    """A model's files as suveryn-core's manifest gives them, each with its ``file``, ``size_bytes`` and ``sha256``; the
+    first is the one llama-server opens, and it finds the others beside it (suveryn-tracker#335, #336). A core before
+    #335 gives one ``file`` with its size and sha256 on the model itself: read until the pin moves past #335
+    (suveryn-tracker#337), then this goes."""
+    if "files" in m:
+        return m["files"]
+    return [{"file": m["file"], "size_bytes": m.get("size_bytes"), "sha256": m.get("sha256")}]
+
+
+def matches(path: Path, f: dict) -> bool:
+    return path.is_file() and path.stat().st_size == f["size_bytes"] and sha256_of(path) == f["sha256"]
+
+
 def bundled(m: dict) -> Path | None:
-    """The model file from an installed model bundle, if one has it with the manifest's size and SHA-256.
-    The read-only system's one path for the language models (#47): used where it is, never copied."""
-    for f in sorted(BUNDLES.glob(f"model/*/*/{m['file']}")):
-        if f.stat().st_size == m["size_bytes"] and sha256_of(f) == m["sha256"]:
-            return f
+    """The model's first file in an installed model bundle that has every one of its files, each with the manifest's
+    size and SHA-256, in one folder (llama-server finds the others beside the first). The read-only system's one path
+    for the language models (#47): used where it is, never copied."""
+    files = model_files(m)
+    for first in sorted(BUNDLES.glob(f"model/*/*/{files[0]['file']}")):
+        if all(matches(first.parent / f["file"], f) for f in files):
+            return first
     return None
 
 
 def llm_models(models_from: Path | None, mode: str, staging: bool = True) -> list[dict]:
-    """The LLM files, each checked against the manifest. From an installed bundle when there is one;
+    """The LLMs, every file of each checked against the manifest. From an installed bundle when there is one;
     else staging (install) may download them whatever the mode, and at first boot only a connected
-    installation downloads, the others need them on media. Each gets its ``path``."""
+    installation downloads, the others need them on media. Each gets its ``path``: its first file.
+    A missing or wrong file stops the installation with that file named; a model is used only when all its files
+    are there and checked."""
     step("Model files (suveryn-core models/manifest.json)")
     llms = [m for m in json.loads((CORE / "models" / "manifest.json").read_text())["models"] if m["role"] == "llm"]
     for m in llms:
+        files = model_files(m)
+        names = ", ".join(f["file"] for f in files)
         if (found := bundled(m)) is not None:
             m["path"] = str(found)
-            note(f"{m['file']}: from the bundle installed from the stick ({found.parent}), checksum verified")
+            note(f"{names}: from the bundle installed from the stick ({found.parent}), checksums verified")
             continue
         if read_only_system() and not models_from and mode != "connected":
-            fail(f"{m['file']} is needed and no installed bundle has it: install from a stick with the model "
-                 f"bundles, or put the model files on media (SUVERYN-MODELS)")
-        dest = MODELS / m["file"]
-        m["path"] = str(dest)
-        present = dest.exists() and dest.stat().st_size == m["size_bytes"]
-        if not models_from and not present and not staging and mode != "connected":
-            fail(f"{m['file']} is needed and this installation is {mode}: put the model files on media and pass "
-                 "--models-from <folder> (MODELS_FROM in first-boot.env)")
-        if models_from:
-            src = models_from / m["file"]
-            if not src.exists():
-                fail(f"{m['file']} is not in {models_from}")
-            if not (dest.exists() and dest.stat().st_size == m["size_bytes"] and sha256_of(dest) == m["sha256"]):
-                shutil.copyfile(src, dest)
-            if dest.stat().st_size != m["size_bytes"] or sha256_of(dest) != m["sha256"]:
-                dest.unlink()
-                fail(f"{m['file']} from {models_from} doesn't match the manifest's sha256; deleted")
-            note(f"{m['file']}: copied from {models_from}, checksum verified")
-        else:
-            if mode != "connected" and not dest.exists():
-                note(f"(downloading while staging; the installation will be {mode})")
-            # At the publisher's commit that holds this file (the manifest's ``revision``, suveryn-tracker#134): the
-            # publisher's main moves, and on 11 November 2026 it held another file under the same name. A manifest
-            # from before the revisions takes main, and the checksum below still decides.
-            download(f"{m['source']}/resolve/{m.get('revision', 'main')}/{m['file']}", dest, m["sha256"], m["size_bytes"])
-        os.chmod(dest, 0o644)
+            fail(f"{m['id']} ({names}) is needed and no installed bundle has all its files: install from a stick "
+                 "with the model bundles, or put the model files on media (SUVERYN-MODELS)")
+        m["path"] = str(MODELS / files[0]["file"])
+        for f in files:
+            dest = MODELS / f["file"]
+            present = dest.exists() and dest.stat().st_size == f["size_bytes"]
+            if not models_from and not present and not staging and mode != "connected":
+                fail(f"{f['file']} is needed and this installation is {mode}: put the model files on media and "
+                     "pass --models-from <folder> (MODELS_FROM in first-boot.env)")
+            if models_from:
+                src = models_from / f["file"]
+                if not src.exists():
+                    fail(f"{f['file']} is not in {models_from}")
+                if not matches(dest, f):
+                    shutil.copyfile(src, dest)
+                if not matches(dest, f):
+                    dest.unlink()
+                    fail(f"{f['file']} from {models_from} doesn't match the manifest's size or sha256; deleted")
+                note(f"{f['file']}: copied from {models_from}, checksum verified")
+            else:
+                if mode != "connected" and not dest.exists():
+                    note(f"(downloading while staging; the installation will be {mode})")
+                # At the publisher's commit that holds this file (the manifest's ``revision``, suveryn-tracker#134):
+                # the publisher's main moves, and on 11 November 2026 it held another file under the same name. A
+                # manifest from before the revisions takes main, and the checksum below still decides.
+                download(f"{m['source']}/resolve/{m.get('revision', 'main')}/{f['file']}", dest, f["sha256"],
+                         f["size_bytes"])
+            os.chmod(dest, 0o644)
     return llms
 
 
@@ -736,7 +759,7 @@ def presets(llms: list[dict]) -> str:
             given = core.options(m["llama_server_args"])
         except (KeyError, ValueError) as e:
             fail(f"suveryn-core's models/manifest.json gives {m['id']} no llama-server options it can write: {e}")
-        out += [f"[{m['id']}]", f"model = {m.get('path') or MODELS / m['file']}"]
+        out += [f"[{m['id']}]", f"model = {m.get('path') or MODELS / model_files(m)[0]['file']}"]
         out += [f"{key} = {value}" for key, value in given]
         if m.get("default"):
             out.append("load-on-startup = true")

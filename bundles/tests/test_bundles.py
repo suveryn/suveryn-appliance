@@ -371,3 +371,31 @@ def test_title_description_and_default_for_the_installer(world):
         ("Test Model 7B", "Small and fast. For tests.", True)
     assert (out["description_nl"], out["description_fr"]) == ("Klein en snel. Voor de tests.",
                                                               "Petit et rapide. Pour les tests.")
+
+
+# ---------------------------------------------------------------------------- a model of several files (#336)
+@pytest.fixture
+def shards(world):
+    """A model that comes as three files, as Qwen4 does (suveryn-tracker#336), made and signed like any bundle."""
+    b = world["tmp"] / "three"
+    b.mkdir()
+    for i in (1, 2, 3):
+        (b / f"model-0000{i}-of-00003.gguf").write_bytes(os.urandom(2**20 + i))
+    release("make", b, "--kind", "model", "--name", "three", "--version", "2026.12.1")
+    release("sign", b, "--key-file", world["tmp"] / "current.key")
+    return b
+
+
+def test_a_model_of_three_files_is_made_and_verified_file_by_file(world, shards):
+    m = json.loads((shards / "manifest.json").read_text())
+    assert [f["path"] for f in m["files"]] == [f"model-0000{i}-of-00003.gguf" for i in (1, 2, 3)]
+    code, out = tool(world, "verify", shards)
+    assert code == 0 and out["valid"] and out["files"] == 3
+
+
+def test_a_model_of_three_files_with_the_second_changed_is_refused_and_not_installed(world, shards):
+    flip_a_byte(shards / "model-00002-of-00003.gguf")
+    code, out = tool(world, "verify", shards)
+    assert code == 1 and "model-00002-of-00003.gguf: its SHA-256 doesn't match" in out["error"]
+    code, out = tool(world, "install", shards)
+    assert code == 1 and not list((world["tmp"] / "installed").glob("model/three/*/*.gguf"))

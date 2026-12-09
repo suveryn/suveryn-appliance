@@ -23,7 +23,7 @@ qwen3-30b-a3b-2026.10.1/
   …
 ```
 
-Three kinds. A **model** bundle holds the language model files llama-server serves. A **packs**
+Three kinds. A **model** bundle holds the language model files llama-server serves: one file, or several when the model is split (as Qwen4's three are), all in one folder so llama-server finds them beside the first. A **packs**
 bundle holds one certified profession pack from the private suveryn-packs repository (decision
 D10: packs are a bundle of their own, versioned on their own, because they are what an office pays
 for and change more often than the system): its name is the pack's folder (`be-notary` for

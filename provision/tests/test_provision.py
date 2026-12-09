@@ -466,6 +466,79 @@ def test_a_model_file_is_downloaded_at_the_manifests_revision(tmp_path, monkeypa
                      "https://example/x/resolve/main/y.gguf"]  # a manifest from before the revisions
 
 
+# ---------------------------------------------------------------------------- a model of several files (#336)
+def three_files(tmp_path, monkeypatch, wrong_second=False):
+    """A core whose manifest gives one model as three files, as Qwen4 is (suveryn-tracker#335), and those files on
+    media: the second changed when asked. Returns the media folder."""
+    import hashlib
+    data = {f"m-0000{i}-of-00003.gguf": f"part {i}".encode() * 1000 for i in (1, 2, 3)}
+    files = [{"file": name, "size_bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()} for name, b in data.items()]
+    core = tmp_path / "core"
+    (core / "models").mkdir(parents=True)
+    (core / "models" / "manifest.json").write_text(json.dumps({"models": [
+        {"id": "three", "role": "llm", "default": True, "source": "https://example/three", "revision": "b" * 40,
+         "files": files}]}))
+    media = tmp_path / "media"
+    media.mkdir()
+    for name, b in data.items():
+        (media / name).write_bytes(b.replace(b"part 2", b"PART 2") if wrong_second and name.startswith("m-00002") else b)
+    (tmp_path / "models").mkdir()
+    for name, value in (("CORE", core), ("BUNDLES", tmp_path / "bundles"), ("MODELS", tmp_path / "models")):
+        monkeypatch.setattr(p, name, value)
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    return media
+
+
+def test_a_model_of_three_files_is_copied_from_media_file_by_file_and_given_its_first(tmp_path, monkeypatch):
+    media = three_files(tmp_path, monkeypatch)
+    (llm,) = p.llm_models(media, "air-gapped")
+    assert llm["path"] == str(tmp_path / "models" / "m-00001-of-00003.gguf")
+    assert sorted(f.name for f in (tmp_path / "models").iterdir()) == [f"m-0000{i}-of-00003.gguf" for i in (1, 2, 3)]
+
+
+def test_a_wrong_second_file_stops_the_model_with_that_file_named(tmp_path, monkeypatch, capsys):
+    media = three_files(tmp_path, monkeypatch, wrong_second=True)
+    with pytest.raises(SystemExit):
+        p.llm_models(media, "air-gapped")
+    err = capsys.readouterr().err
+    assert "m-00002-of-00003.gguf from" in err and "doesn't match" in err
+    assert not (tmp_path / "models" / "m-00002-of-00003.gguf").exists()  # deleted, never left for llama-server
+
+
+def test_every_file_of_a_model_is_downloaded_at_the_manifests_revision(tmp_path, monkeypatch):
+    three_files(tmp_path, monkeypatch)
+    asked = []
+    monkeypatch.setattr(p, "download", lambda url, dest, sha, size: (asked.append((url, size)), dest.write_bytes(b"x")))
+    (llm,) = p.llm_models(None, "connected")
+    assert [u for u, _ in asked] == [f"https://example/three/resolve/{'b' * 40}/m-0000{i}-of-00003.gguf" for i in (1, 2, 3)]
+    assert [size for _, size in asked] == [6000, 6000, 6000] and llm["path"].endswith("m-00001-of-00003.gguf")
+
+
+def test_a_bundle_is_used_only_when_it_has_every_file_of_the_model_in_one_folder(tmp_path, monkeypatch):
+    media = three_files(tmp_path, monkeypatch)
+    m = json.loads((tmp_path / "core" / "models" / "manifest.json").read_text())["models"][0]
+    one, other = tmp_path / "bundles" / "model" / "three" / "1", tmp_path / "bundles" / "model" / "three" / "2"
+    one.mkdir(parents=True)
+    other.mkdir(parents=True)
+    shutil.copy(media / "m-00001-of-00003.gguf", one)
+    shutil.copy(media / "m-00002-of-00003.gguf", one)
+    shutil.copy(media / "m-00003-of-00003.gguf", other)
+    assert p.bundled(m) is None  # the third is in another bundle: llama-server wouldn't find it beside the first
+    shutil.copy(media / "m-00003-of-00003.gguf", one)
+    (one / "m-00002-of-00003.gguf").write_bytes(b"changed")
+    assert p.bundled(m) is None  # the second doesn't match
+    shutil.copy(media / "m-00002-of-00003.gguf", one)
+    assert p.bundled(m) == one / "m-00001-of-00003.gguf"
+
+
+@with_core
+def test_the_presets_point_llama_server_at_a_models_first_file(monkeypatch):
+    monkeypatch.setattr(p, "CORE", CORE)
+    model = {"id": "three", "default": True, "llama_server_args": "-ngl 99",
+             "files": [{"file": f"m-0000{i}-of-00003.gguf"} for i in (1, 2, 3)]}
+    assert f"model = {p.MODELS / 'm-00001-of-00003.gguf'}" in p.presets([model])
+
+
 def test_the_read_only_images_python_is_uvs_own_and_the_build_host_has_java():
     """Pod check of #47: uv took the build host's Python (the venv pointed at /usr/local/bin), and
     Keycloak's build found no java."""
