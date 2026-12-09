@@ -196,6 +196,20 @@ def test_built_files_can_never_be_committed(tmp_path):
     assert "secret" not in (HERE / "realm-lock.json").read_text()
 
 
+def test_the_chat_client_may_carry_the_persons_own_manage_account_and_nothing_more(dev):
+    """suveryn-tracker#128: core's realm maps account's manage-account to the chat client, so the gateway keeps a
+    person's interface language on their account with their own token. That one role is accepted, and not needed (a core
+    from before #128); any other role of account, or manage-account for another client, is refused."""
+    with_dir = {**dev, "clients": [chat_client(dev), DIRECTORY], "users": [SERVICE_ACCOUNT]}
+    chat = {"account": [{"client": "suveryn-chat", "roles": ["manage-account"]}]}
+    build_realm.production_realm({**with_dir, "clientScopeMappings": {**SCOPE, **chat}}, URL, "c", "d", MIN)
+    for bad in ({"account": [{"client": "suveryn-chat", "roles": ["manage-account", "view-groups"]}]},
+                {"account": [{"client": "suveryn-chat", "roles": ["manage-consent"]}]},
+                {"account": [{"client": "suveryn-directory", "roles": ["manage-account"]}]}):
+        with pytest.raises(SystemExit, match="scope"):
+            build_realm.production_realm({**with_dir, "clientScopeMappings": {**SCOPE, **bad}}, URL, "c", "d", MIN)
+
+
 def test_the_directory_client_must_carry_view_users_in_its_scope_and_nothing_more(dev):
     """Pod check of 5e9a539: with fullScopeAllowed off and no scope mapping, the directory client's token
     had no roles and Keycloak refused the user list (403). A realm without the mapping is refused, and so

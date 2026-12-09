@@ -65,6 +65,11 @@ ADMIN_CLIENT_ROLES = ["manage-users", "view-users", "query-users", "query-groups
 # office's two-step setting, which changes the realm's browser flow: decision, 30 October 2026).
 ADMIN_ROLE_COMPOSITES = {"manage-users", "view-users", "view-realm", "view-events", "manage-realm"}
 DIRECTORY_ROLES = {"view-users", "view-realm"}  # the directory service account: read-only, nothing else (avatars: view-realm lists who administers)
+# The roles a client's scope may carry (clientScopeMappings), and nothing more: the directory's two, and for the chat
+# client Keycloak's own account manage-account, which every account holds already, so that the gateway can keep a
+# person's interface language on their account with their own token (suveryn-tracker#128). Optional: a core from
+# before #128 maps nothing to the chat client.
+SCOPE_ROLES = {"suveryn-directory": {f"realm-management/{r}" for r in DIRECTORY_ROLES}, "suveryn-chat": {"account/manage-account"}}
 # Keycloak's pbkdf2-sha512 credential (its default before Keycloak 24, still read by 26): the
 # password never appears in the realm file, only its hash.
 HASH_ITERATIONS = 210_000
@@ -219,18 +224,18 @@ def verify(realm: dict, public_url: str, password_min: int) -> None:
                 problems.append(f"service account {u.get('username')} has a role beyond {', '.join(sorted(DIRECTORY_ROLES))}, or belongs to another client")
     # The directory client's token carries only roles mapped to its scope (fullScopeAllowed off): without
     # view-users there Keycloak refuses the user list, and members can't be added (Pod check of 5e9a539).
-    # Nothing else may be mapped, to it or to another client.
+    # Nothing else may be mapped, to it or to another client, except account's manage-account to the chat client.
     mapped: dict[str, set[str]] = {}
     for client_id, entries in realm.get("clientScopeMappings", {}).items():
         for e in entries:
             mapped.setdefault(e.get("client", ""), set()).update(f"{client_id}/{r}" for r in e.get("roles", []))
-    allowed = {f"realm-management/{r}" for r in DIRECTORY_ROLES}
     if any(c["clientId"] == DIRECTORY_CLIENT for c in realm["clients"]):
         roles = mapped.get(DIRECTORY_CLIENT, set())
         if "realm-management/view-users" not in roles:
             problems.append(f"client {DIRECTORY_CLIENT} has no view-users in its scope: the user list would be refused")
-    if any(client != DIRECTORY_CLIENT or not roles <= allowed for client, roles in mapped.items()):
-        problems.append(f"a client scope mapping beyond {', '.join(sorted(DIRECTORY_ROLES))} for {DIRECTORY_CLIENT}")
+    if any(not roles <= SCOPE_ROLES.get(client, set()) for client, roles in mapped.items()):
+        problems.append(f"a client scope mapping beyond {', '.join(sorted(DIRECTORY_ROLES))} for {DIRECTORY_CLIENT} "
+                        "and account's manage-account for suveryn-chat")
     if problems:
         fail("refusing to build a production realm: " + "; ".join(problems))
 

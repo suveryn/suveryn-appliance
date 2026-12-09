@@ -26,6 +26,11 @@ manager can add colleagues by name, and to know who administers (the badge on th
 read-only, no sign-in flow, no redirect URIs. The build refuses a realm where that service account has any other role,
 where the chat client has a service account, or where the directory client could sign in.
 
+A client's scope (`clientScopeMappings`) may carry the directory's two roles, and for the chat client Keycloak's own
+`account` role `manage-account`, which every account holds already: with it the gateway keeps a person's interface
+language on their account (Keycloak's `locale`) with their own token, through Keycloak's account API
+(suveryn-tracker#128). The build refuses any other mapping.
+
 ## What production changes
 
 | Setting | Development | Production | Why |
