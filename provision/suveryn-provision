@@ -681,14 +681,26 @@ def matches(path: Path, f: dict) -> bool:
     return path.is_file() and path.stat().st_size == f["size_bytes"] and sha256_of(path) == f["sha256"]
 
 
-def bundled(m: dict) -> Path | None:
+def bundled(m: dict, problems: list[str] | None = None) -> Path | None:
     """The model's first file in an installed model bundle that has every one of its files, each with the manifest's
     size and SHA-256, in one folder (llama-server finds the others beside the first). The read-only system's one path
-    for the language models (#47): used where it is, never copied."""
+    for the language models (#47): used where it is, never copied. A bundle folder that holds some of the model's
+    files but not all of them right adds what is wrong, by file, to ``problems``."""
     files = model_files(m)
-    for first in sorted(BUNDLES.glob(f"model/*/*/{files[0]['file']}")):
-        if all(matches(first.parent / f["file"], f) for f in files):
-            return first
+    names = {f["file"] for f in files}
+    folders = sorted({f.parent for f in BUNDLES.glob("model/*/*/*") if f.name in names})
+    for folder in folders:
+        wrong = []
+        for f in files:
+            path = folder / f["file"]
+            if not path.is_file():
+                wrong.append(f"{f['file']} is missing")
+            elif not matches(path, f):
+                wrong.append(f"{f['file']} doesn't match the manifest's size or sha256")
+        if not wrong:
+            return folder / files[0]["file"]
+        if problems is not None:
+            problems.append(f"the bundle in {folder}: " + "; ".join(wrong))
     return None
 
 
@@ -703,13 +715,19 @@ def llm_models(models_from: Path | None, mode: str, staging: bool = True) -> lis
     for m in llms:
         files = model_files(m)
         names = ", ".join(f["file"] for f in files)
-        if (found := bundled(m)) is not None:
+        problems: list[str] = []
+        if (found := bundled(m, problems)) is not None:
             m["path"] = str(found)
             note(f"{names}: from the bundle installed from the stick ({found.parent}), checksums verified")
             continue
+        for problem in problems:  # a bundle that has the model but not all of it right: said, never passed over
+            note(f"{m['id']}: {problem}")
         if read_only_system() and not models_from and mode != "connected":
-            fail(f"{m['id']} ({names}) is needed and no installed bundle has all its files: install from a stick "
-                 "with the model bundles, or put the model files on media (SUVERYN-MODELS)")
+            fail(f"{m['id']} ({names}) is needed and no installed bundle has all its files"
+                 + (f" ({'; '.join(problems)})" if problems else "")
+                 + ": install from a stick with the model bundles, or put the model files on media (SUVERYN-MODELS)")
+        if problems:
+            note(f"{m['id']}: not from that bundle; " + ("copied from media" if models_from else "downloaded") + " instead")
         m["path"] = str(MODELS / files[0]["file"])
         for f in files:
             dest = MODELS / f["file"]

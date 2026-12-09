@@ -531,6 +531,57 @@ def test_a_bundle_is_used_only_when_it_has_every_file_of_the_model_in_one_folder
     assert p.bundled(m) == one / "m-00001-of-00003.gguf"
 
 
+def bundle_with_a_wrong_second_file(tmp_path, monkeypatch):
+    media = three_files(tmp_path, monkeypatch)
+    folder = tmp_path / "bundles" / "model" / "three" / "1"
+    folder.mkdir(parents=True)
+    for f in media.iterdir():
+        shutil.copy(f, folder)
+    (folder / "m-00002-of-00003.gguf").write_bytes(b"changed")
+    return folder
+
+
+def test_a_bundle_with_a_wrong_file_stops_an_air_gapped_appliance_with_that_file_named(tmp_path, monkeypatch, capsys):
+    bundle_with_a_wrong_second_file(tmp_path, monkeypatch)
+    monkeypatch.setattr(p, "read_only_system", lambda: True)
+    with pytest.raises(SystemExit):
+        p.llm_models(None, "air-gapped", staging=False)
+    err = capsys.readouterr().err
+    assert "m-00002-of-00003.gguf doesn't match" in err and "m-00001-of-00003.gguf doesn't" not in err
+
+
+def test_a_connected_appliance_says_which_bundle_file_is_wrong_before_it_downloads(tmp_path, monkeypatch, capsys):
+    bundle_with_a_wrong_second_file(tmp_path, monkeypatch)
+    monkeypatch.setattr(p, "download", lambda url, dest, *a: dest.write_bytes(b"x"))
+    p.llm_models(None, "connected")
+    out = capsys.readouterr().out
+    assert "m-00002-of-00003.gguf doesn't match" in out and "not from that bundle; downloaded instead" in out
+
+
+def test_a_model_of_one_file_in_the_files_list_is_copied_and_checked(tmp_path, monkeypatch):
+    """Mistral as core's manifest gives it since #335: a list of one file."""
+    import hashlib
+    data = b"one file" * 100
+    core = tmp_path / "core"
+    (core / "models").mkdir(parents=True)
+    (core / "models" / "manifest.json").write_text(json.dumps({"models": [
+        {"id": "one", "role": "llm", "source": "https://example/one",
+         "files": [{"file": "one.gguf", "size_bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}]}))
+    media = tmp_path / "media"
+    media.mkdir()
+    (media / "one.gguf").write_bytes(data)
+    (tmp_path / "models").mkdir()
+    for name, value in (("CORE", core), ("BUNDLES", tmp_path / "bundles"), ("MODELS", tmp_path / "models")):
+        monkeypatch.setattr(p, name, value)
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    (llm,) = p.llm_models(media, "air-gapped")
+    assert llm["path"] == str(tmp_path / "models" / "one.gguf")
+    (media / "one.gguf").write_bytes(b"other" * 160)  # the same size, another content
+    (tmp_path / "models" / "one.gguf").unlink()
+    with pytest.raises(SystemExit):
+        p.llm_models(media, "air-gapped")
+
+
 @with_core
 def test_the_presets_point_llama_server_at_a_models_first_file(monkeypatch):
     monkeypatch.setattr(p, "CORE", CORE)

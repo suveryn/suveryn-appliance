@@ -76,7 +76,8 @@ air-gapped appliance gets its LLM files from the signed model bundles on the ins
 which the installer copies to `/var/lib/suveryn/bundles`. Provisioning uses a model from a bundle where it is once
 every one of its files is in that bundle's folder with the manifest's size and sha256. Without a bundle, the files can come from physical media
 with `--models-from <folder>` (a `SUVERYN-MODELS` disk in the web setup), checked the same way. A file that is missing or doesn't match stops provisioning with that
-file named; a model is used only when all its files are there. On
+file named; a model is used only when all its files are there. A bundle that has a model but not all of it
+right is named with the file that is wrong; a connected appliance then downloads the model instead. On
 the read-only system an air-gapped appliance with neither stops.
 
 ## Verification
