@@ -69,6 +69,11 @@ DIRECTORY_ROLES = {"view-users", "view-realm"}  # the directory service account:
 # client Keycloak's own account manage-account, which every account holds already, so that the gateway can keep a
 # person's interface language on their account with their own token (suveryn-tracker#128). Optional: a core from
 # before #128 maps nothing to the chat client.
+# Keycloak's own default role of the realm: what every account Keycloak creates holds (its account roles, among them
+# manage-account), but an account in an imported realm file only when the file says so. The web setup's administrator
+# holds it like everyone added in Administration › Users, so it may keep its own language on its account
+# (suveryn-tracker#128; the review found the administrator refused).
+DEFAULT_ROLE = "default-roles-suveryn"
 SCOPE_ROLES = {"suveryn-directory": {f"realm-management/{r}" for r in DIRECTORY_ROLES}, "suveryn-chat": {"account/manage-account"}}
 # Keycloak's pbkdf2-sha512 credential (its default before Keycloak 24, still read by 26): the
 # password never appears in the realm file, only its hash.
@@ -172,7 +177,7 @@ def administrator_user(name: str, email: str, password: str, password_min: int, 
     return {
         "username": email, "email": email, "emailVerified": True, "enabled": True,
         "firstName": first, "lastName": last,
-        "realmRoles": ["suveryn-admin"], "clientRoles": {"realm-management": ADMIN_CLIENT_ROLES},
+        "realmRoles": ["suveryn-admin", DEFAULT_ROLE], "clientRoles": {"realm-management": ADMIN_CLIENT_ROLES},
         "credentials": [{
             "type": "password", "userLabel": "web setup",
             "secretData": json.dumps({"value": b64(digest), "salt": b64(salt), "additionalParameters": {}}),

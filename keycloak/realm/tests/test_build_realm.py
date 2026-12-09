@@ -124,7 +124,8 @@ def test_the_administrator_from_the_web_setup_signs_in_by_email_with_only_a_hash
     import hashlib
     u = build_realm.administrator_user("  Anne  de  Smet ", "Anne@Office.BE", "a long test password 1", MIN, salt=b"0" * 16)
     assert (u["username"], u["email"], u["firstName"], u["lastName"]) == ("anne@office.be", "anne@office.be", "Anne", "de Smet")
-    assert u["realmRoles"] == ["suveryn-admin"] and u["enabled"] and u["emailVerified"]
+    # and Keycloak's default role, as every account it creates has: its own account's roles (suveryn-tracker#128)
+    assert u["realmRoles"] == ["suveryn-admin", "default-roles-suveryn"] and u["enabled"] and u["emailVerified"]
     assert set(u["clientRoles"]["realm-management"]) == {"manage-users", "view-users", "query-users", "query-groups"}
     assert "a long test password 1" not in json.dumps(u)
     [c] = u["credentials"]

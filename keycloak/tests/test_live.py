@@ -151,7 +151,9 @@ def keycloak(tmp_path_factory):
             time.sleep(1)
         else:
             pytest.fail(f"Keycloak wasn't ready in three minutes:\n{(work / 'keycloak.log').read_text()[-3000:]}")
-        yield oidc
+        # whether core's realm lets the chat client use a person's own manage-account (suveryn-tracker#128)
+        maps = json.loads((out / "suveryn-realm.json").read_text()).get("clientScopeMappings", {}).get("account", [])
+        yield {**oidc, "maps_manage_account": any(m.get("client") == oidc["SUVERYN_OIDC_CLIENT_ID"] for m in maps)}
     finally:
         server.terminate()
         try:
@@ -209,3 +211,8 @@ def test_the_offices_administrator_signs_in_end_to_end(keycloak):
     claims = [json.loads(base64.urlsafe_b64decode(t.split(".")[1] + "==")) for t in (json.loads(body)["id_token"], json.loads(body)["access_token"])]
     assert claims[0]["iss"] == ISSUER and claims[0]["email"] == ADMINISTRATOR["email"]
     assert "suveryn-admin" in claims[1]["realm_access"]["roles"]
+    # the administrator holds Keycloak's default role, so its own manage-account, as an account added in Users does:
+    # with a core whose realm maps it to the chat client, the gateway can keep their language on their account
+    # (suveryn-tracker#128; an imported account holds the default role only when the realm file names it)
+    account = (claims[1].get("resource_access") or {}).get("account", {}).get("roles", [])
+    assert ("manage-account" in account) == keycloak["maps_manage_account"], account

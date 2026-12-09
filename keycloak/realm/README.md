@@ -27,9 +27,11 @@ read-only, no sign-in flow, no redirect URIs. The build refuses a realm where th
 where the chat client has a service account, or where the directory client could sign in.
 
 A client's scope (`clientScopeMappings`) may carry the directory's two roles, and for the chat client Keycloak's own
-`account` role `manage-account`, which every account holds already: with it the gateway keeps a person's interface
-language on their account (Keycloak's `locale`) with their own token, through Keycloak's account API
-(suveryn-tracker#128). The build refuses any other mapping.
+`account` role `manage-account`: with it the gateway keeps a person's interface language on their account (Keycloak's
+`locale`) with their own token, through Keycloak's account API (suveryn-tracker#128). The build refuses any other
+mapping. Every account holds `manage-account` through the realm's default role, `default-roles-suveryn`, which Keycloak
+gives every account it creates (Administration › Users) but an account in an imported file only when the file names
+it: the web setup's administrator does.
 
 ## What production changes
 
