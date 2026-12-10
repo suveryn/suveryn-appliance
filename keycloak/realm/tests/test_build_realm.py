@@ -124,7 +124,8 @@ def test_the_administrator_from_the_web_setup_signs_in_by_email_with_only_a_hash
     import hashlib
     u = build_realm.administrator_user("  Anne  de  Smet ", "Anne@Office.BE", "a long test password 1", MIN, salt=b"0" * 16)
     assert (u["username"], u["email"], u["firstName"], u["lastName"]) == ("anne@office.be", "anne@office.be", "Anne", "de Smet")
-    assert u["realmRoles"] == ["suveryn-admin"] and u["enabled"] and u["emailVerified"]
+    # and Keycloak's default role, as every account it creates has: its own account's roles (suveryn-tracker#128)
+    assert u["realmRoles"] == ["suveryn-admin", "default-roles-suveryn"] and u["enabled"] and u["emailVerified"]
     assert set(u["clientRoles"]["realm-management"]) == {"manage-users", "view-users", "query-users", "query-groups"}
     assert "a long test password 1" not in json.dumps(u)
     [c] = u["credentials"]
@@ -194,6 +195,26 @@ def test_built_files_can_never_be_committed(tmp_path):
         r = subprocess.run(["git", "-C", str(HERE), "check-ignore", "-q", str(HERE / name)])
         assert r.returncode == 0, name
     assert "secret" not in (HERE / "realm-lock.json").read_text()
+
+
+def test_a_realm_of_another_name_is_refused_since_the_administrators_default_role_is_named_after_it(dev):
+    """The web setup's administrator is given Keycloak's default role by its name, default-roles-<realm> (#128)."""
+    with pytest.raises(SystemExit, match="isn't named suveryn"):
+        build_realm.production_realm({**dev, "realm": "kantoor"}, URL, "c", "d", MIN)
+
+
+def test_the_chat_client_may_carry_the_persons_own_manage_account_and_nothing_more(dev):
+    """suveryn-tracker#128: core's realm maps account's manage-account to the chat client, so the gateway keeps a
+    person's interface language on their account with their own token. That one role is accepted, and not needed (a core
+    from before #128); any other role of account, or manage-account for another client, is refused."""
+    with_dir = {**dev, "clients": [chat_client(dev), DIRECTORY], "users": [SERVICE_ACCOUNT]}
+    chat = {"account": [{"client": "suveryn-chat", "roles": ["manage-account"]}]}
+    build_realm.production_realm({**with_dir, "clientScopeMappings": {**SCOPE, **chat}}, URL, "c", "d", MIN)
+    for bad in ({"account": [{"client": "suveryn-chat", "roles": ["manage-account", "view-groups"]}]},
+                {"account": [{"client": "suveryn-chat", "roles": ["manage-consent"]}]},
+                {"account": [{"client": "suveryn-directory", "roles": ["manage-account"]}]}):
+        with pytest.raises(SystemExit, match="scope"):
+            build_realm.production_realm({**with_dir, "clientScopeMappings": {**SCOPE, **bad}}, URL, "c", "d", MIN)
 
 
 def test_the_directory_client_must_carry_view_users_in_its_scope_and_nothing_more(dev):
