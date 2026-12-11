@@ -92,6 +92,10 @@ link to `/usr/share/zoneinfo/<zone>`, isn't in the backup. Its name in the IANA 
 (`Europe/Brussels`, `America/New_York`) is, in the manifest (`time_zone`), and the restore makes the link
 again from it once the folders are in place: the backup's zone when this appliance has it, else its own.
 
+**Folder modes.** A restored folder gets the mode it was backed up with, less group and other write, as
+`tar -p` does for root: the "data" filter alone leaves a folder to the umask, and a restore by hand under
+umask 077 left the office's folders to root alone (suveryn-tracker#341).
+
 ## A backup is checked before it is trusted
 
 Anyone with the office's public key (it is on the appliance and in the key file) can make a file the
