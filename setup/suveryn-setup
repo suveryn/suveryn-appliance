@@ -92,7 +92,7 @@ BACKUP_TOOL = Path(ENV("SUVERYN_BACKUP_TOOL", str(REPO / "backup" / "suveryn-bac
 AGE_SECRET = re.compile(r"AGE-SECRET-KEY-1[02-9AC-HJ-NP-Z]{58}")
 # Which UI step each of suveryn-provision's steps belongs to (its "== Title" lines, by prefix).
 PROVISION_STEPS = {
-    "GPU licence check": "database", "Network mode": "database", "Firewall": "database",
+    "GPU licence check": "database", "GPU memory check": "database", "Network mode": "database", "Firewall": "database",
     "Security updates": "database", "PostgreSQL": "database",
     "Keycloak": "signin",
     "Model files": "models",

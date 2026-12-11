@@ -179,7 +179,7 @@ only) shows the approved screens and hands the answers to `install`:
 | Screen | What it asks or shows |
 |---|---|
 | C1 | Language: English, Nederlands or Français; the screens switch at once, and it is stored for the web setup. Keyboard layout (loaded at once; a test field), time zone |
-| C2 | The hardware check (NVIDIA card and its memory, cores, TPM 2.0, memory against the recommended 64 GB) and the target disk; the stick and disks too small for the partition definitions can't be chosen. No TPM, no NVIDIA card or no usable disk stops here |
+| C2 | The hardware check (NVIDIA cards and their memory, cores, TPM 2.0, memory against the recommended 64 GB) and the target disk; the stick and disks too small for the partition definitions can't be chosen. No TPM, no NVIDIA card, a card smaller than the default model needs (provisioning's verdict against suveryn-core's manifest in the image, suveryn-tracker#339) or no usable disk stops here |
 | C3 | The stick's models, each checked in full in the background from the start: signed ones offered (title, description, size, default from the bundle's manifest), others skipped with the reason; whether they fit on the disk |
 | C4 | The Ethernet port, the name (`<name>.local`), DHCP (the lease shown) or a fixed address; after 30 s without a lease it switches to a fixed address, with Retry DHCP (C4b) |
 | C5 | The summary; type ERASE to install |

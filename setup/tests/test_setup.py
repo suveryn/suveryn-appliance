@@ -452,7 +452,7 @@ args = sys.argv[1:]
 open(sys.argv[0] + ".args", "w").write(json.dumps(args))
 admin = json.load(open(args[args.index("--administrator") + 1]))
 assert admin["password"] == "%s", admin
-for title in ["GPU licence check", "Network mode", "PostgreSQL 16 + pgvector", "Keycloak: host name, secrets and the production realm",
+for title in ["GPU licence check", "GPU memory check", "Network mode", "PostgreSQL 16 + pgvector", "Keycloak: host name, secrets and the production realm",
               "Model files (suveryn-core models/manifest.json)", "TLS certificate", "Verify"]:
     print("\\n== " + title, flush=True)
     print("   working", flush=True)

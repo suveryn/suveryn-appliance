@@ -19,7 +19,7 @@ sudo provision/suveryn-provision services start    # start | stop | restart | st
 |---|---|
 | `install` | `image` and `first-boot` in one go, without the web setup: a test or staging machine, answered on the command line. No firewall of its own |
 | `image` | Everything the same for every office (needs network): users, packages, suveryn-core, llama-server, Keycloak, the reader sandbox, the chat UI, the nginx snippets, the backup units, the services' units (not enabled) and the network-mode tool, so that a machine can be restored before any first boot, and the web setup's units |
-| `first-boot` | Everything unique to this machine and office: the GPU licence check, the network mode and its enforcement, PostgreSQL, Keycloak and the realm, the models' settings, TLS, the site, the services, `verify`. The web setup runs it with `--administrator`; `--config first-boot.env` reads the settings from a file; `--test-machine` (with `--site test`) leaves the firewall out. Runs once (`/var/lib/suveryn/.first-boot-done`) |
+| `first-boot` | Everything unique to this machine and office: the GPU licence and memory checks, the network mode and its enforcement, PostgreSQL, Keycloak and the realm, the models' settings, TLS, the site, the services, `verify`. The web setup runs it with `--administrator`; `--config first-boot.env` reads the settings from a file; `--test-machine` (with `--site test`) leaves the firewall out. Runs once (`/var/lib/suveryn/.first-boot-done`) |
 | `restore` | A replacement machine becomes the office's appliance again from a backup (the web setup's restore, #56): PostgreSQL, `suveryn-backup restore`, then this machine's models, the network mode, the old name, the trust bundle, the services and `verify` |
 | `prebuild` | Builds llama-server, Keycloak and the chat UI as an image needs them (`image/packer/prebuild.sh`); with `--read-only-image` also suveryn-core compiled, its models in `/opt/suveryn/hf` and the CUDA libraries (`image/mkosi/prebuild-services`) |
 | `check-prebuilt` | The read-only system's build: the services in `--root` (`image/mkosi/prebuilt`) are the pinned ones, or the build stops |
@@ -67,6 +67,15 @@ say where the machine runs, and the answer is printed at the top of the output:
 | `datacenter` | **Stops**: a hosted installation needs a datacenter-class GPU | Continues |
 | `test` | Continues, marked `!!` as a test or development machine that must never be delivered from a datacenter | Continues |
 | not given | **Stops** and asks | Continues |
+
+## The GPU memory check
+
+One card must have the memory the default model needs with the document reader beside it: suveryn-core's
+`models/manifest.json` gives it (`gpu_memory_mib`, suveryn-tracker#339), and `nvidia-smi` gives each card's.
+A smaller card stops the run, naming the card, its memory and the need; with several cards the largest
+counts, as the model and the reader were measured on one. A suveryn-core whose manifest gives no number
+(older than #339) is said not checked, and the run goes on. The console installer's hardware screen gives
+the same verdict, from the same function and the core in the image.
 
 ## Network access while provisioning
 
@@ -139,7 +148,7 @@ doesn't.
 python3 -m pytest provision/tests
 ```
 
-The decisions that need no machine: the GPU licence check, environment files (a value can't add a
+The decisions that need no machine: the GPU licence and memory checks, environment files (a value can't add a
 line), the units as the runner reads them, the presets from the manifest (with a suveryn-core checkout, `SUVERYN_CORE`; skipped without), the packs directory (the
 current version kept, a new pack's newest linked, a checkout on a test machine only, versions in
 order), the test PDF, the pins.

@@ -25,6 +25,9 @@ import pytest
 pyte = pytest.importorskip("pyte")
 
 LIB = Path(__file__).resolve().parent.parent / "mkosi.extra" / "usr" / "lib" / "suveryn"
+APPLIANCE = Path(__file__).resolve().parents[3]  # provision/suveryn-provision gives the GPU memory verdict (#339)
+CORE_MODELS = {"models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B", "role": "llm", "default": True, "gpu_memory_mib": 26624},
+                          {"id": "bge-m3", "role": "embedding"}]}
 UI = LIB / "installer-ui"
 
 # The engine says suveryn-core's codes through messages/suveryn-messages (suveryn-tracker#160): from this checkout,
@@ -38,7 +41,8 @@ TAB, ENTER, ESC, SPACE, UP, DOWN, F1, BACKSPACE = "\t", "\r", "\x1b", " ", "\x1b
 
 MACHINE = {
     "version": "2026.10",
-    "hardware": {"gpu": {"name": "NVIDIA GeForce RTX 4090", "memory_gb": 24}, "cores": 16, "memory_gb": 32, "tpm": True},
+    "hardware": {"gpu": {"name": "NVIDIA GeForce RTX 5090", "memory_gb": 32, "memory_mib": 32607}, "cores": 16, "memory_gb": 32,
+                 "tpm": True},
     "boot_disk": "sdb",
     "disks": [{"name": "nvme0n1", "size": 2_000_398_934_016, "model": "Samsung 990 PRO", "removable": False},
               {"name": "nvme1n1", "size": 1_000_204_886_016, "model": "WD Black SN850X", "removable": False},
@@ -70,13 +74,16 @@ class Console:
     def __init__(self, tmp: Path, machine: dict, cols=100, rows=30, env=None):
         self.fake = tmp / "machine.json"
         self.fake.write_text(json.dumps(machine))
+        self.models = tmp / "models.json"  # suveryn-core's models/manifest.json, as the image holds it
+        self.models.write_text(json.dumps(machine.get("core_models", CORE_MODELS)))
         self.screen = pyte.Screen(cols, rows)
         self.stream = pyte.ByteStream(self.screen)
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
             fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))  # before curses starts
             os.environ.update(TERM="linux", COLUMNS=str(cols), LINES=str(rows), SUVERYN_INSTALLER_FAKE=str(self.fake),
-                              SUVERYN_LIB=str(LIB), **(env or {}))
+                              SUVERYN_LIB=str(LIB), SUVERYN_APPLIANCE=str(APPLIANCE), SUVERYN_CORE_MODELS=str(self.models),
+                              **(env or {}))
             os.execv(sys.executable, [sys.executable, str(UI)])
         self.wait("Language, keyboard and time zone")
 
@@ -208,7 +215,7 @@ def test_c2_hardware_and_disks(console):
     c = console()
     to_disks(c)
     s = c.text
-    assert "√ Graphics" in s and "NVIDIA GeForce RTX 4090 · 24 GB" in s and "licensed for on-premise office use" in s
+    assert "√ Graphics" in s and "NVIDIA GeForce RTX 5090 · 32 GB" in s and "licensed for on-premise office use" in s
     assert "√ Processor" in s and "16 cores" in s and "√ Security" in s and "TPM 2.0" in s
     assert "! Memory" in s and "Recommended: 64 GB" in s and "You can continue" in s
     assert "(*) nvme0n1" in s and "Samsung 990 PRO" in s and "2.0 TB" in s
@@ -233,6 +240,60 @@ def test_c2_what_stops_the_installation(console, change, message):
     assert message in c.text and "Hardware and target disk" in c.text
 
 
+def test_c2_a_card_too_small_for_the_default_model_stops_the_installation(console):
+    """suveryn-tracker#339: the verdict provisioning gives (suveryn-provision), against the default model's need in
+    suveryn-core's manifest: a 24 GB card names itself, its memory and what the model needs, and goes no further."""
+    m = copy.deepcopy(MACHINE)
+    m["hardware"]["gpu"] = {"name": "NVIDIA GeForce RTX 4090", "memory_gb": 24, "memory_mib": 24564}
+    c = console(m)
+    to_disks(c)
+    assert "! Graphics" in c.text and "Qwen4 35B-A3B, the default model, needs 26 GB on one card" in c.text
+    c.press(ENTER)
+    assert "NVIDIA GeForce RTX 4090 has 24 GB: Qwen4 35B-A3B, the default model, needs 26 GB" in c.text
+    assert "Hardware and target disk" in c.text
+
+
+@pytest.mark.parametrize("gpus, passes", [
+    ([("NVIDIA GeForce RTX 4090", 24564), ("NVIDIA GeForce RTX 4090", 24564)], False),  # one card must hold it
+    ([("NVIDIA GeForce RTX 4090", 24564), ("NVIDIA RTX 6000 Ada Generation", 49140)], True),
+])
+def test_c2_several_cards_count_by_the_largest(console, gpus, passes):
+    m = copy.deepcopy(MACHINE)
+    cards = [{"name": n, "memory_gb": round(mib / 1024), "memory_mib": mib} for n, mib in gpus]
+    m["hardware"].update(gpu=max(cards, key=lambda g: g["memory_mib"]), gpus=cards)
+    c = console(m)
+    to_disks(c)
+    c.press(ENTER)
+    if passes:
+        c.wait("Language models")
+    else:
+        assert "needs 26 GB on one card" in c.text and "Hardware and target disk" in c.text
+
+
+def test_c2_a_system_that_doesnt_say_the_models_need_continues_and_says_so(console):
+    """A suveryn-core from before suveryn-tracker#339 gives no number: the screen says the memory isn't checked."""
+    m = copy.deepcopy(MACHINE)
+    m["core_models"] = {"models": [{"id": "qwen3.8-27b", "role": "llm", "default": True}]}
+    m["hardware"]["gpu"] = {"name": "NVIDIA GeForce RTX 4090", "memory_gb": 24, "memory_mib": 24564}
+    c = console(m)
+    to_disks(c)
+    assert "Its memory isn't checked" in c.text
+    c.press(ENTER)
+    c.wait("Language models")
+
+
+def test_c2_a_card_whose_driver_didnt_load_is_not_checked_for_memory(console):
+    """A card found on the PCI bus without its driver says no memory: the screen continues, memory not checked, as
+    before suveryn-tracker#339; the driver's absence is no memory verdict."""
+    m = copy.deepcopy(MACHINE)
+    m["hardware"]["gpu"] = {"name": "NVIDIA graphics card (driver not loaded)", "memory_gb": None}
+    c = console(m)
+    to_disks(c)
+    assert "Its memory isn't checked" in c.text
+    c.press(ENTER)
+    c.wait("Language models")
+
+
 def test_c2_a_machine_without_gpu_continues_when_allowed(console):
     m = copy.deepcopy(MACHINE)
     m["hardware"]["gpu"] = None
@@ -251,7 +312,7 @@ def test_c3_models(console):
     assert "[x]  Qwen3.8-27B" in s and "default · 17.0 GB" in s and "Fewest legal errors" in s
     assert "[ ]  Mistral Small 3.2 24B" in s and "optional · 15.0 GB" in s
     assert "[-]  third" in s and "! skipped" in s and "Signature not valid." in s and "Ask your partner" in s
-    assert "1 model · 17.0 GB of 2.0 TB on nvme0n1" in s and "24 GB · one model active at a time" in s
+    assert "1 model · 17.0 GB of 2.0 TB on nvme0n1" in s and "32 GB · one model active at a time" in s
     c.press(DOWN, SPACE)
     assert "[x]  Mistral" in c.text and "2 models · 32.0 GB" in c.text
     c.press(UP, SPACE, DOWN, SPACE)  # untick both
@@ -663,3 +724,22 @@ def test_a_text_field_lines_up_with_a_dropdown_and_the_key_is_framed(console):
     first = next(i for i, x in enumerate(lines) if "fjkcbvgt-lrhnedui" in x)
     assert "┌" in lines[first - 1] and "└" in lines[first + 2] and lines[first].count("│") >= 3
     assert any("[ fjkcbvgt" in x and "√ matches" in x for x in lines)
+
+
+def test_the_installer_reads_the_cards_as_provisioning_does(monkeypatch):
+    """suveryn-tracker#339: one reading of nvidia-smi, provisioning's, for the cards the hardware screen shows."""
+    import importlib.machinery
+    import importlib.util
+    import subprocess
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # nothing compiled in the image's tree
+    monkeypatch.setenv("SUVERYN_APPLIANCE", str(APPLIANCE))
+    monkeypatch.setenv("SUVERYN_LIB", str(LIB))
+    loader = importlib.machinery.SourceFileLoader("installer_ui", str(UI))
+    ui = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(ui)
+    out = "NVIDIA GeForce RTX 4090, 24564\nNVIDIA GeForce RTX 5090, 32607\n"
+    assert "timeout=20" in (APPLIANCE / "provision" / "suveryn-provision").read_text()  # a hung nvidia-smi doesn't freeze the screen
+    monkeypatch.setattr(ui.provision().subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+    hw = ui.RealSystem().hardware()
+    assert hw["gpu"] == {"name": "NVIDIA GeForce RTX 5090", "memory_gb": 32, "memory_mib": 32607}
+    assert [g["memory_mib"] for g in hw["gpus"]] == [24564, 32607]

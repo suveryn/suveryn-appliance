@@ -33,7 +33,10 @@ LIB = Path(os.environ.get("SUVERYN_LIB", "/usr/lib/suveryn"))
 STEPS = 6
 CHECK, WARN, ARROW = "√", "!", "▸"  # the console font (Terminus) has √ but no ✓
 RECOMMENDED_MEMORY_GB = 64
-MIN_GPU_GB = 24
+# The GPU memory the default model needs is suveryn-core's (models/manifest.json), and the verdict provisioning's
+# (suveryn-provision's gpu_memory_verdict, suveryn-tracker#339): the image holds both.
+APPLIANCE = Path(os.environ.get("SUVERYN_APPLIANCE", "/opt/suveryn/appliance"))
+CORE_MODELS = Path(os.environ.get("SUVERYN_CORE_MODELS", "/opt/suveryn/core/models/manifest.json"))
 DHCP_WAIT = 30
 
 
@@ -45,6 +48,17 @@ def load(name: str):
     return mod
 
 
+def provision():
+    """suveryn-provision, the image's: what it reads of the cards and its verdict on their memory (suveryn-tracker#339)."""
+    global _PROVISION
+    if _PROVISION is None:
+        loader = importlib.machinery.SourceFileLoader("provision", str(APPLIANCE / "provision" / "suveryn-provision"))
+        _PROVISION = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        loader.exec_module(_PROVISION)
+    return _PROVISION
+
+
+_PROVISION = None
 ENGINE = load("install")
 LOGS = load("install-log")  # every run of the installer leaves a folder on the stick's logs partition (#144)
 
@@ -82,15 +96,12 @@ class RealSystem:
         return rel.get("IMAGE_VERSION") or rel.get("VERSION_ID", "")
 
     def hardware(self) -> dict:
-        gpu = None
-        try:
-            out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
-                                 capture_output=True, text=True, timeout=20).stdout.strip().splitlines()
-            if out:
-                name, mem = [x.strip() for x in out[0].split(",")]
-                gpu = {"name": name, "memory_gb": round(int(mem) / 1024)}
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            pass
+        try:  # the cards as provisioning reads them (nvidia-smi)
+            gpus = [{"name": name, "memory_gb": round(mib / 1024) if mib else None, "memory_mib": mib}
+                    for name, mib in provision().gpu_cards()]
+        except (OSError, ImportError, SyntaxError):
+            gpus = []
+        gpu = max(gpus, key=lambda g: g["memory_mib"] or 0) if gpus else None
         if gpu is None:
             for dev in Path("/sys/bus/pci/devices").glob("*"):
                 try:
@@ -105,7 +116,21 @@ class RealSystem:
                 Path("/sys/class/tpm/tpm0/tpm_version_major").read_text().strip() == "2"
         except OSError:
             tpm = Path("/dev/tpmrm0").exists()
-        return {"gpu": gpu, "cores": os.cpu_count(), "memory_gb": round(mem / 2**20), "tpm": tpm}
+        return {"gpu": gpu, "gpus": gpus or ([gpu] if gpu else []), "cores": os.cpu_count(), "memory_gb": round(mem / 2**20),
+                "tpm": tpm}
+
+    def gpu_memory(self, hw: dict) -> tuple[bool, str | None, int | None]:
+        """(enough, the default model's name, the MiB it needs): provisioning's verdict on these cards, against
+        suveryn-core's manifest in the image. (True, None, None) when either can't be read: not checked, and said."""
+        try:
+            model, need = provision().default_model_memory(json.loads(CORE_MODELS.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, StopIteration, ImportError, SyntaxError):
+            return True, None, None
+        cards = [(g["name"], g.get("memory_mib")) for g in hw.get("gpus") or ([hw["gpu"]] if hw.get("gpu") else [])]
+        if not any(mib for _, mib in cards):  # a card whose driver didn't load says no memory: not checked, as before
+            return True, model, None
+        enough, _ = provision().gpu_memory_verdict(cards, model, need)
+        return enough, model, need
 
     def boot_disk(self) -> str:
         return Path("/run/suveryn/boot-disk").read_text().strip().removeprefix("/dev/")
@@ -691,6 +716,7 @@ class Hardware(Screen):
     def __init__(self, app):
         super().__init__(app)
         self.hw = app.system.hardware()
+        self.gpu_ok = app.system.gpu_memory(self.hw)
         boot = app.system.boot_disk()
         self.min = app.system.min_disk()
         self.disks = [d for d in app.system.disks() if d["name"] != boot]
@@ -710,6 +736,10 @@ class Hardware(Screen):
         hw, block, warn = self.hw, [], []
         if not hw["gpu"] and os.environ.get("SUVERYN_INSTALLER_ALLOW_NO_GPU") != "1":
             block.append(t("c2_block_gpu"))
+        elif hw["gpu"] and not self.gpu_ok[0]:
+            g = hw["gpu"]
+            block.append(t("c2_block_gpu_memory", card=g["name"], gb=g.get("memory_gb") or "?", model=self.gpu_ok[1],
+                           need=round(self.gpu_ok[2] / 1024)))
         if not hw["tpm"]:
             block.append(t("c2_block_tpm"))
         if not self.disk.value:
@@ -729,9 +759,11 @@ class Hardware(Screen):
         g = hw["gpu"]
         if g:
             mem = f" · {gb_whole(g['memory_gb'])}" if g.get("memory_gb") else ""
-            ok = not g.get("memory_gb") or g["memory_gb"] >= MIN_GPU_GB
-            row(ok, t("c2_graphics"), g["name"] + mem,
-                t("c2_geforce") if "GeForce" in g["name"] else (None if ok else t("c2_gpu_memory_low", gb=MIN_GPU_GB)))
+            ok, model, need = self.gpu_ok
+            note = (t("c2_gpu_memory_unchecked") if need is None else
+                    t("c2_gpu_memory_low", model=model, need=round(need / 1024)) if not ok else
+                    t("c2_geforce") if "GeForce" in g["name"] else None)
+            row(ok, t("c2_graphics"), g["name"] + mem, note)
         else:
             row(False, t("c2_graphics"), t("c2_no_gpu"))
         row(True, t("c2_processor"), t("c2_cores", n=hw["cores"]))

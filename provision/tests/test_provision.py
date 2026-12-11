@@ -1,4 +1,4 @@
-"""suveryn-provision's decisions that need no machine: the GPU licence check, environment and unit
+"""suveryn-provision's decisions that need no machine: the GPU licence and memory checks, environment and unit
 files, llama-server presets, and the test PDF. The installation itself is checked by
 ``suveryn-provision verify`` on the machine (provision/README.md). Any machine:
 
@@ -35,7 +35,7 @@ with_core = pytest.mark.skipif(not (CORE / "models" / "scripts" / "presets.py").
     (None, False, "Say where this machine runs"),
 ])
 def test_a_geforce_card_needs_the_site_said_and_never_runs_in_a_datacenter(site, may, says):
-    ok, message = p.gpu_verdict(["NVIDIA GeForce RTX 4090"], site)
+    ok, message = p.gpu_verdict(["NVIDIA GeForce RTX 5090"], site)
     assert ok is may and says in message
 
 
@@ -43,6 +43,45 @@ def test_a_datacenter_card_has_no_site_restriction_and_no_gpu_stops():
     assert p.gpu_verdict(["NVIDIA RTX 6000 Ada Generation"], None)[0] is True
     assert p.gpu_verdict(["NVIDIA L40S"], "datacenter")[0] is True
     assert p.gpu_verdict([], "on-premise") == (False, "no NVIDIA GPU found (nvidia-smi); llama-server and Docling need one")
+
+
+QWEN = {"models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B", "role": "llm", "default": True, "gpu_memory_mib": 26624},
+                   {"id": "mistral-small-3.2-24b", "name": "Mistral Small 3.2", "role": "llm", "gpu_memory_mib": 23552},
+                   {"id": "bge-m3", "role": "embedding"}]}
+
+
+@pytest.mark.parametrize(("cards", "may", "says"), [
+    ([("NVIDIA GeForce RTX 5090", 32607)], True, "NVIDIA GeForce RTX 5090 has 32,607 MiB (32 GiB); Qwen4 35B-A3B, the default model, needs 26,624 MiB (26 GiB)"),
+    ([("NVIDIA RTX 6000 Ada Generation", 49140)], True, "has 49,140 MiB"),
+    ([("NVIDIA GeForce RTX 4090", 24564)], False, "NVIDIA GeForce RTX 4090 has 24,564 MiB (24 GiB). Qwen4 35B-A3B, the default model, needs 26,624 MiB (26 GiB) on one card"),
+    ([("NVIDIA GeForce RTX 4090", 24564), ("NVIDIA GeForce RTX 4090", 24564)], False, "needs 26,624 MiB (26 GiB) on one card"),
+    ([("NVIDIA GeForce RTX 4090", 24564), ("NVIDIA GeForce RTX 5090", 32607)], True, "NVIDIA GeForce RTX 5090 has 32,607 MiB"),
+    ([("NVIDIA GeForce RTX 5090", None)], False, "nvidia-smi says no memory for NVIDIA GeForce RTX 5090"),
+])
+def test_the_card_must_hold_the_default_model_the_manifest_gives(cards, may, says):
+    """suveryn-tracker#339: a card smaller than the default model needs (suveryn-core's models/manifest.json) stops the
+    installation, naming the card, its memory and the need; several cards count by the largest, as the model and the
+    reader were measured on one."""
+    model, need = p.default_model_memory(QWEN)
+    assert (model, need) == ("Qwen4 35B-A3B", 26624)
+    ok, message = p.gpu_memory_verdict(cards, model, need)
+    assert ok is may and says in message, message
+
+
+def test_a_core_whose_manifest_gives_no_gpu_memory_is_said_not_checked():
+    """A pinned suveryn-core from before suveryn-tracker#339 gives no number: the check says so, and doesn't stop."""
+    old = {"models": [{"id": "qwen3.8-27b", "role": "llm", "default": True}]}
+    model, need = p.default_model_memory(old)
+    assert (model, need) == ("qwen3.8-27b", None)
+    ok, message = p.gpu_memory_verdict([("NVIDIA GeForce RTX 4090", 24564)], model, need)
+    assert ok and "not checked" in message
+
+
+def test_the_cards_and_their_memory_are_read_from_nvidia_smi(monkeypatch):
+    out = "NVIDIA GeForce RTX 4090, 24564\nNVIDIA RTX 6000 Ada Generation, 49140\nNVIDIA Odd, [N/A]\n"
+    monkeypatch.setattr(p.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, out, ""))
+    assert p.gpu_cards() == [("NVIDIA GeForce RTX 4090", 24564), ("NVIDIA RTX 6000 Ada Generation", 49140), ("NVIDIA Odd", None)]
+    assert p.gpu_names() == ["NVIDIA GeForce RTX 4090", "NVIDIA RTX 6000 Ada Generation", "NVIDIA Odd"]
 
 
 def test_environment_files_round_trip_and_refuse_injection(tmp_path, monkeypatch):
@@ -763,7 +802,8 @@ def test_first_boot_tells_the_reverse_proxy_whether_this_is_a_test_machine(stagi
     def reverse_proxy(host, test_machine=False):
         got.update(host=host, test_machine=test_machine)
         raise Reached
-    for name, value in (("gpu_names", lambda: []), ("gpu_verdict", lambda names, site: (True, "ok")),
+    for name, value in (("gpu_cards", lambda: []), ("gpu_verdict", lambda names, site: (True, "ok")),
+                        ("core_models", lambda: {"models": [{"id": "m", "role": "llm", "default": True}]}),
                         ("network_mode", lambda *a: None), ("firewall", lambda: None), ("updates", lambda mode: None),
                         ("postgres", lambda: ("db", "pw")), ("keycloak", lambda *a: {}), ("llm_models", lambda *a: []),
                         ("packs", lambda *a: None), ("tls", lambda *a: None), ("reverse_proxy", reverse_proxy)):
