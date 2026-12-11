@@ -119,7 +119,7 @@ suveryn-provision first-boot --public-url https://<name>.local --network-mode <m
     --site on-premise --administrator <file in /run, deleted afterwards> [--models-from <a disk labelled SUVERYN-MODELS>]
 ```
 
-and turns its `== step` lines into the screen's five steps: **database** (the GPU licence check, the
+and turns its `== step` lines into the screen's five steps: **database** (the GPU licence and memory checks, the
 network mode and its enforcement, PostgreSQL), **sign-in** (Keycloak and the production realm, with
 the office's administrator in it as a hash only; see [`keycloak/realm`](../keycloak/realm/README.md)),
 **models**, **web** (TLS, nginx, the services, `verify`) and **outgoing** (`suveryn-network-mode

@@ -37,7 +37,7 @@ p = importlib.util.module_from_spec(spec)
 loader.exec_module(p)
 host = a.public_url.split("://", 1)[1]
 flag = Path("/run/suveryn/stand-in-failed-once")
-for title in ("GPU licence check", "Network mode", "PostgreSQL 16 + pgvector",
+for title in ("GPU licence check", "GPU memory check", "Network mode", "PostgreSQL 16 + pgvector",
               "Keycloak: host name, secrets and the production realm", "Model files (suveryn-core models/manifest.json)"):
     p.step(title)
     p.note(f"(stand-in) {title}")
