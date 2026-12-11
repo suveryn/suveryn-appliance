@@ -15,11 +15,11 @@ verification path for models, packs and updates. Decisions D7 to D9 and D10 in t
 ## A bundle
 
 ```text
-qwen3-30b-a3b-2026.10.1/
+qwen4-35b-a3b-2026.12.1/
   manifest.json     format, kind (model, packs or system), name, version, created; per file: path, size, SHA-256;
                     optionally title, description (and description_nl, description_fr) and default
   manifest.sig      the key's fingerprint and the Ed25519 signature
-  model.gguf
+  Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf
   …
 ```
 
@@ -42,8 +42,8 @@ bundle is an update.
 ## Checking (the appliance)
 
 ```bash
-/usr/lib/suveryn/bundle verify /run/stick/qwen3-30b-a3b-2026.10.1 [--json]
-/usr/lib/suveryn/bundle install /run/stick/qwen3-30b-a3b-2026.10.1 [--json]   # → /var/lib/suveryn/bundles/model/<name>/<version>
+/usr/lib/suveryn/bundle verify /run/stick/qwen4-35b-a3b-2026.12.1 [--json]
+/usr/lib/suveryn/bundle install /run/stick/qwen4-35b-a3b-2026.12.1 [--json]   # → /var/lib/suveryn/bundles/model/<name>/<version>
 /usr/lib/suveryn/bundle install /run/stick/be-notary-2026.11.1 [--json]       # → …/bundles/packs/be-notary/2026.11.1, made current
 /usr/lib/suveryn/bundle keys
 ```
@@ -69,8 +69,8 @@ for a packs bundle `current`, the link).
 ## Making and signing (Sūveryn Labs)
 
 ```bash
-bundles/suveryn-bundle-release make ./qwen3-30b-a3b-2026.10.1 --kind model --name qwen3-30b-a3b --version 2026.10.1
-bundles/suveryn-bundle-release sign ./qwen3-30b-a3b-2026.10.1 --aws-kms alias/suveryn-bundles-current --region eu-west-1
+bundles/suveryn-bundle-release make ./qwen4-35b-a3b-2026.12.1 --kind model --name qwen4-35b-a3b --version 2026.12.1
+bundles/suveryn-bundle-release sign ./qwen4-35b-a3b-2026.12.1 --aws-kms alias/suveryn-bundles-current --region eu-west-1
 # a pack: the folder as it is in suveryn-packs at the tagged commit
 cp -r ../suveryn-packs/be-notary ./be-notary-2026.11.1
 bundles/suveryn-bundle-release make ./be-notary-2026.11.1 --kind packs --name be-notary --version 2026.11.1 --title "Belgian notaries"

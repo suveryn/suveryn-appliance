@@ -141,7 +141,7 @@ partition with each signed bundle in a folder of its own (label `SUVBUNDLES`: ex
 characters).
 
 ```bash
-sudo image/mkosi/make-stick mkosi.output/suveryn_<version>.raw /dev/sdX --bundles ./qwen3-30b-a3b-2026.10.1 …
+sudo image/mkosi/make-stick mkosi.output/suveryn_<version>.raw /dev/sdX --bundles ./qwen4-35b-a3b-2026.12.1 …
 ```
 
 - **Every run of the installer is logged on the stick** (`install-log`, #144): one folder per run on

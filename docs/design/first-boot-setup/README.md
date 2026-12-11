@@ -20,7 +20,7 @@ Design for the sūveryn appliance's bare-metal console installer and its web set
 | # | Screen | File |
 |---|---|---|
 | C1 | Language, keyboard, time zone | `console-01-language-keyboard.html` |
-| C2 | Hardware check and target disk | `console-02-hardware-disk.html` |
+| C2 | Hardware check and target disk; a card too small for the default model | `console-02-hardware-disk*.html` |
 | C3 | Language models from the stick | `console-03-models.html` |
 | C4 | Network: name and DHCP | `console-04-network.html` |
 | C4b | Network: no DHCP, fixed address | `console-04b-network-no-dhcp.html` |
@@ -113,6 +113,11 @@ Where the built screens differ from the mock-ups, or settle what they left open:
 - The help is a box of its own, with its title on its border, as wide as the window's inside, so no
   word of the screen beneath shows cut off beside it.
 - A screen without buttons (C6) has a blank line before its bottom border.
+- C2 names the card and its memory as `nvidia-smi` reports them, and a card with less than the default
+  model needs (core's `models/manifest.json`) stops the installation at Next (#339): the variant
+  `console-02-hardware-disk--card-too-small.html` shows it. Until the pin reaches a core whose manifest
+  gives that number (#337), C2 says the memory isn't checked and goes on. The "Sized for" line isn't built.
+- C3 shows each bundle's own description (`description`, or `description_nl` and `description_fr`).
 
 ## Not in this design
 
