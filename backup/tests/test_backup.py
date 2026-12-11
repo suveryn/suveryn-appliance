@@ -240,13 +240,23 @@ def test_a_restore_that_fails_leaves_the_live_database_as_it_was(appliance):
 
 
 @needs
-def test_the_dumps_are_readable_whatever_the_umask(appliance):
-    env = appliance["env"]
+def test_the_dumps_and_the_folders_are_as_backed_up_whatever_the_umask(appliance):
+    """A restore by hand runs under the shell's umask; 077 made the dumps unreadable to PostgreSQL (#33) and the
+    office's folders root's alone (suveryn-tracker#341). The folders come back with the modes they were backed up with,
+    less group and other write."""
+    env, var = appliance["env"], appliance["var"]
+    modes = {var / "etc": 0o755, var / "etc" / "tls": 0o750, var / "host": 0o775}
+    for folder, mode in modes.items():
+        os.chmod(folder, mode)
     assert tool(env, "run").returncode == 0
+    for folder in modes:
+        os.chmod(folder, 0o700)  # changed since: the restore puts back what the backup holds
     [backup] = (appliance["target"] / "suveryn-backups" / "test-appliance").glob("*.age")
     r = subprocess.run(["sh", "-c", f'umask 077 && exec "{sys.executable}" "{TOOL}" restore "{backup}" --identity "{appliance["key"]}" --yes'],
                        env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+    restored = {folder: oct(folder.stat().st_mode & 0o777) for folder in modes}
+    assert restored == {var / "etc": "0o755", var / "etc" / "tls": "0o750", var / "host": "0o755"}  # 775 less group write
 
 
 def test_a_failed_share_mount_leaves_no_password_behind(tmp_path, monkeypatch):
@@ -1233,3 +1243,22 @@ def test_after_the_swap_a_service_that_doesnt_start_isnt_a_failed_restore():
     body = src[src.index("def restore_file("):src.index("def folder_beside(")]
     assert body.index('say(f"restored the backup made') < body.index('"restart", *units')
     assert "restored; these services didn't start again yet" in body
+
+
+def test_a_folders_mode_is_kept_less_group_and_other_write_and_the_data_filter_still_refuses(tmp_path):
+    """suveryn-tracker#341: the unpack's filter keeps a folder's mode as backed up, less group and other write and with
+    the owner's own rwx; everything else is tar's "data" filter (a link out of the folder is still refused)."""
+    import tarfile
+    b = load()
+
+    def entry(name, kind, mode, link=""):
+        m = tarfile.TarInfo(name)
+        m.type, m.mode, m.linkname = kind, mode, link
+        return m
+    assert b.restored(entry("files/etc", tarfile.DIRTYPE, 0o755), str(tmp_path)).mode == 0o755
+    assert b.restored(entry("files/etc/tls", tarfile.DIRTYPE, 0o750), str(tmp_path)).mode == 0o750
+    assert b.restored(entry("files/host", tarfile.DIRTYPE, 0o4777), str(tmp_path)).mode == 0o755
+    assert b.restored(entry("files/nginx", tarfile.DIRTYPE, 0o055), str(tmp_path)).mode == 0o755
+    assert b.restored(entry("files/etc/x.env", tarfile.REGTYPE, 0o666), str(tmp_path)).mode == 0o644  # the filter's own
+    with pytest.raises(tarfile.FilterError):
+        b.restored(entry("files/etc/out", tarfile.SYMTYPE, 0o777, "/etc/shadow"), str(tmp_path))

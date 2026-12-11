@@ -857,7 +857,7 @@ def unpack(file: Path, identity: Path, dest: Path) -> dict:
                     raise Failed("backup.too_large", f"the backup's folders are larger than {MAX_FOLDER_BYTES // 2**20} MiB")
                 if total > budget:
                     raise Failed("backup.too_large", "the backup unpacks to more than this appliance has room for")
-                tar.extract(member, dest, filter="data")
+                tar.extract(member, dest, filter=restored)
                 if member.name == "manifest.json":  # written first: a newer backup is said so before its new parts are met
                     too_new(dest / "manifest.json")
     except (tarfile.TarError, OSError) as e:
@@ -893,6 +893,15 @@ def unpack(file: Path, identity: Path, dest: Path) -> dict:
     for dump in (dest / "db").iterdir():
         os.chmod(dump, 0o644)
     return manifest
+
+
+def restored(member: tarfile.TarInfo, dest: str) -> tarfile.TarInfo | None:
+    """tar's "data" filter, and a folder keeps the mode it was backed up with, less group and other write and with the
+    owner's rwx: the filter alone leaves a folder to the umask (backup/README.md, *Folder modes*)."""
+    kept = tarfile.data_filter(member, dest)
+    if kept is not None and kept.isdir():
+        kept = kept.replace(mode=(member.mode & 0o755) | 0o700, deep=False)
+    return kept
 
 
 def too_new(manifest: Path) -> None:
