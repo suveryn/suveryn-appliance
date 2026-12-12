@@ -638,7 +638,14 @@ def llama_server() -> None:
     if not (LLAMA / ".git").exists():
         run("git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--branch", v["tag"], v["repo"], LLAMA)
     if run("git", "-C", LLAMA, "rev-parse", "HEAD", capture=True).strip() != v["commit"]:
-        fail(f"llama.cpp {v['tag']} isn't at the pinned commit")
+        # A machine installed under an earlier pin (suveryn-tracker#337): the pinned tag is fetched, and what the
+        # earlier one built goes, so llama-server is built again from the pinned commit.
+        run("git", "-C", LLAMA, "fetch", "-q", "--depth", "1", "origin", f"refs/tags/{v['tag']}:refs/tags/{v['tag']}")
+        run("git", "-C", LLAMA, "-c", "advice.detachedHead=false", "checkout", "-q", "--force", v["tag"])
+        if (LLAMA / "build").exists():
+            shutil.rmtree(LLAMA / "build")
+        if run("git", "-C", LLAMA, "rev-parse", "HEAD", capture=True).strip() != v["commit"]:
+            fail(f"llama.cpp {v['tag']} isn't at the pinned commit")
     cache = LLAMA / "build" / "CMakeCache.txt"
     built = cache.read_text() if cache.exists() else None
     # A build folder made otherwise starts again: with NCCL, which the image doesn't carry (VM check of #47:
@@ -649,7 +656,7 @@ def llama_server() -> None:
     if not binary.exists():
         env = {"PATH": "/usr/local/cuda/bin:" + os.environ["PATH"]}
         # native: the card in this machine. An image is built without one, so it gets the generations a
-        # 24-48 GB office card can be: Ampere (8.6: RTX A5000/A6000, 3090), Ada (8.9: RTX 4090, L40S),
+        # 32-48 GB office card can be (and the 24 GB ones before them): Ampere (8.6: RTX A5000/A6000, 3090), Ada (8.9: RTX 4090, L40S),
         # Hopper (9.0), Blackwell (12.0: RTX PRO 6000, 5090); plus 8.0 (A100). Each as machine code: the
         # image's driver (580) can't compile CUDA 13.4's intermediate code for a card left out (#57).
         # Its CPU code likewise: native here, generic in an image (built on an emulated CPU, run on the office's).

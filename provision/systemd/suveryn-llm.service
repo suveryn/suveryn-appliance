@@ -1,4 +1,4 @@
-# llama-server in router mode: the installed models, one in GPU memory at a time (a 24 GB card).
+# llama-server in router mode: the installed models, one in GPU memory at a time (a 32 GB card).
 [Unit]
 Description=sūveryn model server (llama-server)
 After=network.target
