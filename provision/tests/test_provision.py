@@ -782,6 +782,38 @@ def test_a_machine_installed_under_an_earlier_pin_gets_the_pinned_llama_cpp_buil
     assert not any(fetched(a) for a in ran)
 
 
+def test_uv_keycloak_and_node_from_another_pin_are_replaced_and_never_recorded_as_the_pinned_ones(tmp_path, monkeypatch):
+    """suveryn-tracker#337: a machine installed under earlier pins kept its uv, Keycloak and Node, rebuilt with them, and
+    recorded the new versions. What is there from another pin, or of no known version, goes and is installed again;
+    what is the pinned one stays. On the read-only system nothing can be replaced, and it stops."""
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    monkeypatch.setattr(p, "note", lambda *a: None)
+    folder = tmp_path / "keycloak"
+    (folder / "bin").mkdir(parents=True)
+    assert p.another_pins("Keycloak", "26.8.1", "26.8.2", folder) and not folder.exists()
+    binary = tmp_path / "uv"
+    binary.write_text("")
+    assert p.another_pins("uv", None, "0.13.15", binary) and not binary.exists()
+    binary.write_text("")
+    assert not p.another_pins("uv", "0.13.15", "0.13.15", binary) and binary.exists()
+    monkeypatch.setattr(p, "read_only_system", lambda: True)
+    with pytest.raises(SystemExit):
+        p.another_pins("uv", "0.13.7", "0.13.15", binary)
+    assert binary.exists()
+    # each step asks it, with what is installed: uv and Node by their own word, Keycloak by the record of its unpacking
+    # (before #337, of its last build)
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    asked = []
+    monkeypatch.setattr(p, "another_pins", lambda what, was, pinned, path: (asked.append((what, was, pinned)), False)[1])
+    monkeypatch.setattr(p, "UV", binary)
+    monkeypatch.setattr(p, "says_version", lambda b: "uv 0.13.7 (abc 2026-11-01)" if b == binary else "v22.23.4")
+    p.install_uv()
+    assert asked == [("uv", "0.13.7", p.VERSIONS["uv"]["version"])]
+    src = (HERE / "suveryn-provision").read_text()
+    assert 'another_pins("Keycloak", was, v["version"], KEYCLOAK)' in src and 'another_pins("Node", says_version(' in src
+    assert 'unpacked.write_text(v["version"]' in src
+
+
 def test_llama_server_is_built_without_llama_cpps_own_web_page(tmp_path, monkeypatch):
     """suveryn-tracker#224: the page is downloaded during the build, unpinned, and unused. A build folder made
     with it (a leftover, or a half download that stopped the build) starts again."""
