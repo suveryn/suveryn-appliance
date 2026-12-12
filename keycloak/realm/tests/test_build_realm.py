@@ -140,10 +140,11 @@ def test_the_administrator_from_the_web_setup_signs_in_by_email_with_only_a_hash
 
 def test_the_password_policy_is_the_web_setups(dev, limits):
     """Keycloak's least password length is the one the setup screen and the setup service use: core's
-    setup-limits.json at the lock's commit (suveryn-tracker#163), stricter than development's 12."""
+    setup-limits.json at the lock's commit (suveryn-tracker#163), never weaker than the development realm's (the
+    same 15 since suveryn-tracker#222)."""
     prod = build_realm.production_realm(dev, URL, "c", "d", limits["password_min"])
     assert prod["passwordPolicy"] == f"length({limits['password_min']}) and notUsername and notEmail"
-    assert limits["password_min"] > int(dev["passwordPolicy"].split("length(")[1].split(")")[0])
+    assert limits["password_min"] >= int(dev["passwordPolicy"].split("length(")[1].split(")")[0])
 
 
 def test_a_production_realm_with_a_weaker_password_policy_is_refused(dev):

@@ -133,15 +133,19 @@ def test_presets_come_from_the_manifest(monkeypatch):
 
 
 @with_core
-def test_the_pinned_manifest_gives_mistral_its_4_bit_cache(monkeypatch):
-    """With the manifest of the core the appliance pins: Mistral's cache is the one that fits a 24 GB card (#133)."""
+def test_the_pinned_manifest_gives_mistral_its_8_bit_cache_and_the_default_model_its_gpu_memory(monkeypatch):
+    """With the manifest of the core the appliance pins: Mistral's cache is 8-bit, as the 32 GB minimum allows
+    (suveryn-tracker#348), and the default model says the GPU memory it needs, so the memory check checks
+    (suveryn-tracker#339)."""
     import configparser
 
     monkeypatch.setattr(p, "CORE", CORE)
     llms = [m for m in json.loads((CORE / "models" / "manifest.json").read_text())["models"] if m["role"] == "llm"]
     ini = configparser.ConfigParser(interpolation=None)
     ini.read_string(p.presets(llms))
-    assert ini["mistral-small-3.2-24b"]["ctk"] == ini["mistral-small-3.2-24b"]["ctv"] == "q4_0"
+    assert ini["mistral-small-3.2-24b"]["ctk"] == ini["mistral-small-3.2-24b"]["ctv"] == "q8_0"
+    model, need = p.default_model_memory(json.loads((CORE / "models" / "manifest.json").read_text()))
+    assert need is not None and need > 24564, model  # said, and more than a 24 GB card has
 
 
 def test_the_test_pdf_is_a_valid_one_page_pdf(tmp_path):
@@ -744,6 +748,38 @@ def test_without_the_temporary_administrator_verify_says_the_sign_in_check_was_n
     first_boot = src[src.index("def first_boot("):src.index("def first_boot_config(")]
     assert first_boot.index("verify(a.public_url)") < first_boot.index("retire_bootstrap_admin(") < first_boot.index("FIRST_BOOT_DONE.write_text")
     assert "if ok and not staging:" in first_boot  # a test machine keeps it
+
+
+def test_a_machine_installed_under_an_earlier_pin_gets_the_pinned_llama_cpp_built_again(tmp_path, monkeypatch):
+    """suveryn-tracker#337: the llama.cpp pin moved for the first time. An existing clone at the earlier commit
+    stopped the installation; now the pinned tag is fetched and checked out, and the earlier build goes."""
+    (tmp_path / ".git").mkdir()
+    (tmp_path / "build" / "bin").mkdir(parents=True)
+    (tmp_path / "build" / "bin" / "llama-server").write_text("the earlier pin's")
+    (tmp_path / "build" / "CMakeCache.txt").write_text("LLAMA_USE_PREBUILT_UI:BOOL=OFF\n")
+    monkeypatch.setattr(p, "LLAMA", tmp_path)
+    monkeypatch.setattr(p, "for_image", lambda: False)
+    monkeypatch.setattr(p, "cuda_stub_dir", lambda: None)
+    v, ran, head = p.VERSIONS["llama_cpp"], [], ["0" * 40]
+
+    def run(*a, **k):
+        ran.append(a)
+        if "checkout" in a:
+            head[0] = v["commit"]
+        return head[0]
+    monkeypatch.setattr(p, "run", run)
+    p.llama_server()
+    assert any("fetch" in a and f"refs/tags/{v['tag']}:refs/tags/{v['tag']}" in a for a in ran)
+    assert any("checkout" in a and v["tag"] in a for a in ran)
+    assert not (tmp_path / "build" / "bin" / "llama-server").exists() and any(a[0] == "cmake" for a in ran)
+    head[0], fetched = "1" * 40, lambda a: "fetch" in a
+    monkeypatch.setattr(p, "run", lambda *a, **k: (ran.append(a), head[0])[1])  # a tag that isn't the pinned commit
+    with pytest.raises(SystemExit):
+        p.llama_server()
+    ran.clear()
+    head[0] = v["commit"]  # at the pin already: nothing fetched
+    p.llama_server()
+    assert not any(fetched(a) for a in ran)
 
 
 def test_llama_server_is_built_without_llama_cpps_own_web_page(tmp_path, monkeypatch):

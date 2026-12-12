@@ -115,8 +115,8 @@ Where the built screens differ from the mock-ups, or settle what they left open:
 - A screen without buttons (C6) has a blank line before its bottom border.
 - C2 names the card and its memory as `nvidia-smi` reports them, and a card with less than the default
   model needs (core's `models/manifest.json`) stops the installation at Next (#339): the variant
-  `console-02-hardware-disk--card-too-small.html` shows it. Until the pin reaches a core whose manifest
-  gives that number (#337), C2 says the memory isn't checked and goes on. The "Sized for" line isn't built.
+  `console-02-hardware-disk--card-too-small.html` shows it. The pinned core gives that number
+  since #337; with a core whose manifest doesn't, C2 says the memory isn't checked and goes on. The "Sized for" line isn't built.
 - C3 shows each bundle's own description (`description`, or `description_nl` and `description_fr`).
 
 ## Not in this design
