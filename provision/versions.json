@@ -7,8 +7,8 @@
   },
   "llama_cpp": {
     "repo": "https://github.com/ggml-org/llama.cpp",
-    "tag": "b12111",
-    "commit": "52e53a76df0298d2c316ae7e704eeec03b0bf478"
+    "tag": "b12969",
+    "commit": "74e7f44650e264c311e777cd894e24f9847dc050"
   },
   "uv": {
     "version": "0.13.7",
@@ -17,7 +17,7 @@
   },
   "suveryn_core": {
     "repo": "https://github.com/suveryn/suveryn-core",
-    "commit": "c5b6e82eb145e5a4bf56f0de1ea64e9c32919be0"
+    "commit": "dd3a735092143cac61868cf795f204e1eb9d813b"
   },
   "node": {
     "version": "22.23.4",

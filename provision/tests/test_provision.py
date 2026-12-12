@@ -133,15 +133,19 @@ def test_presets_come_from_the_manifest(monkeypatch):
 
 
 @with_core
-def test_the_pinned_manifest_gives_mistral_its_4_bit_cache(monkeypatch):
-    """With the manifest of the core the appliance pins: Mistral's cache is the one that fits a 24 GB card (#133)."""
+def test_the_pinned_manifest_gives_mistral_its_8_bit_cache_and_the_default_model_its_gpu_memory(monkeypatch):
+    """With the manifest of the core the appliance pins: Mistral's cache is 8-bit, as the 32 GB minimum allows
+    (suveryn-tracker#348), and the default model says the GPU memory it needs, so the memory check checks
+    (suveryn-tracker#339)."""
     import configparser
 
     monkeypatch.setattr(p, "CORE", CORE)
     llms = [m for m in json.loads((CORE / "models" / "manifest.json").read_text())["models"] if m["role"] == "llm"]
     ini = configparser.ConfigParser(interpolation=None)
     ini.read_string(p.presets(llms))
-    assert ini["mistral-small-3.2-24b"]["ctk"] == ini["mistral-small-3.2-24b"]["ctv"] == "q4_0"
+    assert ini["mistral-small-3.2-24b"]["ctk"] == ini["mistral-small-3.2-24b"]["ctv"] == "q8_0"
+    model, need = p.default_model_memory(json.loads((CORE / "models" / "manifest.json").read_text()))
+    assert model == "Qwen4 35B-A3B" and need is not None and need > 24564  # more than a 24 GB card has
 
 
 def test_the_test_pdf_is_a_valid_one_page_pdf(tmp_path):
