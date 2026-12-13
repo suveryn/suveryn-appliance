@@ -25,6 +25,15 @@ one). suveryn-provision first-boot runs as a test machine (--site test), and aft
 administrator from the screens signs in to the chat through Keycloak and `suveryn-provision verify`
 runs. The administrator's password is made here and never printed. Provisioning takes as long as
 the model download.
+
+    /opt/check/bin/python setup/tests/browser_check.py --restore [OUT_DIR]
+
+A replacement appliance restored from a backup, on the same kind of disposable machine as the first: Welcome,
+Restore from a backup with a share and a recovery key file, the backup found, Restore, and the screen's end.
+stand_in_restore.py stands in for suveryn-backup's find and check and for suveryn-provision restore, and does to the
+web what the real restore does: the backup's site and certificate replace the setup's, without the setup locations,
+so the page's polls go unanswered from the restore step on, as on the VM of 13 December 2026 (suveryn-tracker#366).
+The screen must then point to the old appliance's address, and setup close.
 """
 
 import json
@@ -47,7 +56,8 @@ HERE = Path(__file__).resolve().parent
 SETUP = HERE.parent
 REPO = SETUP.parent
 REAL = "--real" in sys.argv[1:]
-_args = [a for a in sys.argv[1:] if a != "--real"]
+RESTORE = "--restore" in sys.argv[1:]
+_args = [a for a in sys.argv[1:] if a not in ("--real", "--restore")]
 OUT = Path(_args[0] if _args else tempfile.mkdtemp(prefix="setup-check-"))
 APPLIANCE = "7f3c9a2e-41b8-4d0e-9a6c-2e5d18b07f41"
 NAME = socket.gethostname().split(".")[0]
@@ -159,6 +169,8 @@ def machine() -> dict:
     # provision adds the line (suveryn-tracker#225).
     env = {**os.environ, "SUVERYN_PROVISION": str(HERE / "stand_in_provision.py"), "SUVERYN_SETUP_SITE": "test",
            "SUVERYN_NETWORK_MODE_TOOL": str(check_tool), "STAND_IN_FAIL_AT": "Keycloak", "SUVERYN_SETUP_SEEN_DONE_WAIT": "60"}
+    if RESTORE:  # the restore's tools stood in for (stand_in_restore.py)
+        env |= {"SUVERYN_PROVISION": str(HERE / "stand_in_restore.py"), "SUVERYN_BACKUP_TOOL": str(HERE / "stand_in_restore.py")}
     if REAL:  # the real suveryn-provision first-boot and outgoing-traffic check, as a test machine
         env = {**os.environ, "SUVERYN_SETUP_SITE": "test", "SUVERYN_SETUP_SEEN_DONE_WAIT": "300"}
     # Its output to a file, not a pipe: without systemd, prepare starts nginx, which keeps it open.
@@ -338,6 +350,68 @@ def signed_in(browser, m):
     ctx.close()
 
 
+KEY = f"# Sūveryn backup recovery key (fictional)\nAGE-SECRET-KEY-1{'Q' * 58}\n"
+OLD_ADDRESS = "https://notary-brussels-01.local"  # stand_in_restore.py's backup
+
+
+def restore_flow(browser, m):
+    """Welcome, Restore from a backup, the backup found, Restore, and the end: the old appliance's address."""
+    ctx = browser.new_context(ignore_https_errors=True, locale="en-GB")
+    ctx.add_init_script(VIOLATIONS)
+    pg = ctx.new_page()
+    m["page"] = pg
+    errors, console = [], []
+    pg.on("pageerror", lambda e: errors.append(str(e)))
+    pg.on("console", lambda msg: console.append(f"{msg.type}: {msg.text}"))
+    m["console"] = console
+    pg.goto(f"https://{m['host']}/")
+    pg.get_by_role("heading", name="Set up your sūveryn appliance", level=1).wait_for()
+    pg.get_by_role("button", name="Restore from a backup").click()
+    pg.get_by_role("heading", name="Restore from a backup", level=1).wait_for()
+    pg.get_by_text("The share on your own network the old appliance wrote to.").click()
+    pg.locator("input[name=address]").fill(f"\\\\{m['share']}\\backups")
+    pg.locator("input[name=user]").fill("backup-suveryn")
+    pg.locator("input[name=password]").fill("share secret 1")
+    key = OUT / "recovery-key.txt"
+    key.write_text(KEY)
+    with pg.expect_file_chooser() as fc:
+        pg.locator(".ui-file").first.get_by_role("button").click()
+    fc.value.set_files(key)
+    pg.get_by_role("button", name="Find the backup").click()
+    pg.get_by_role("heading", name="Restore this backup?", level=1).wait_for(timeout=60000)
+    check("the backup is found and checked with the key before anything is replaced", True)
+    pg.screenshot(path=OUT / "r2-confirm.png", full_page=True)
+    pg.get_by_role("button", name="Restore", exact=True).click()
+    pg.get_by_role("heading", name="Restoring the backup", level=1).wait_for()
+    # From the restore step on the page's address answers with the backup's site: its polls go unanswered, and the
+    # screen points to the old appliance's address instead of saying "in progress" for good (suveryn-tracker#366).
+    end = pg.get_by_role("heading", name="Backup restored").or_(pg.get_by_text("The appliance now uses its old name"))
+    try:
+        end.first.wait_for(timeout=60000)
+        ended = True
+    except Exception:  # noqa: BLE001 - said below, with what the screen shows
+        ended = False
+    pg.screenshot(path=OUT / "r3-end.png", full_page=True)
+    body = pg.inner_text("body")
+    check("the restore's screen shows its end: restored, or the old appliance's address to open", ended,
+          "" if ended else body[:300].replace("\n", " | "))
+    check("the end names the old appliance's address and no longer says not to turn the appliance off",
+          OLD_ADDRESS in body and "Do not turn off the appliance" not in body)
+    check("no CSP violations and no script errors on any screen",
+          pg.evaluate("window.__csp.length") == 0 and not errors, f"{pg.evaluate('window.__csp')} {errors}")
+    ctx.close()
+
+
+def after_restore(m):
+    for _ in range(60):
+        if not (m["answers"] / "recovery-key").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists():
+            break
+        time.sleep(1)
+    check("setup closes after the restore: setup-complete there, the setup locations, the key and the answers gone",
+          Path("/etc/suveryn/setup-complete").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists()
+          and not m["answers"].exists() and not Path("/etc/suveryn/tls/setup-cert.pem").exists())
+
+
 def after(m):
     for _ in range(30):
         if Path("/etc/suveryn/setup-complete").exists():
@@ -368,11 +442,13 @@ def after(m):
 
 
 def main():
+    if REAL and RESTORE:
+        sys.exit("browser_check.py: --restore stands in for the restore; the real one is the regression round's")
     OUT.mkdir(parents=True, exist_ok=True)
     m = machine()
     try:
         browse(m)
-        after(m)
+        after_restore(m) if RESTORE else after(m)
     finally:
         m["serve"].terminate()
         m["watch"].terminate()
@@ -387,7 +463,7 @@ def browse(m):
         browser = p.chromium.launch(args=[f"--host-resolver-rules=MAP {m['host']} {m['connect']}", "--no-proxy-server"],
                                     env={k: v for k, v in os.environ.items() if "proxy" not in k.lower()})
         try:
-            flow(browser, m)
+            restore_flow(browser, m) if RESTORE else flow(browser, m)
         except Exception:
             pg = m.get("page")
             if pg and not pg.is_closed():  # where it stopped: a screenshot, the page's text and console
