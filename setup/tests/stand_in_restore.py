@@ -8,12 +8,14 @@ nginx restarted on them, as suveryn-backup's restore does (VM regression of 13 D
 Never on an appliance.
 
     SUVERYN_BACKUP_TOOL=setup/tests/stand_in_restore.py SUVERYN_PROVISION=setup/tests/stand_in_restore.py
+    (STAND_IN_RESTORE_FAIL_AT=Verify to fail there, after the backup's settings came in)
 """
 
 import argparse
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -63,5 +65,7 @@ for title in ("Model files (suveryn-core models/manifest.json)", "Network mode",
     p.step(title)
     p.note(f"(stand-in) {title}")
     time.sleep(2)
+    if os.environ.get("STAND_IN_RESTORE_FAIL_AT") and title.startswith(os.environ["STAND_IN_RESTORE_FAIL_AT"]):
+        p.fail(f"{title}: failed (stand-in failure, after the backup's settings came in)")
 print(f"   restored: https://{host} is this appliance now", flush=True)
 sys.exit(0)

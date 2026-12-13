@@ -32,8 +32,10 @@ A replacement appliance restored from a backup, on the same kind of disposable m
 Restore from a backup with a share and a recovery key file, the backup found, Restore, and the screen's end.
 stand_in_restore.py stands in for suveryn-backup's find and check and for suveryn-provision restore, and does to the
 web what the real restore does: the backup's site and certificate replace the setup's, without the setup locations,
-so the page's polls go unanswered from the restore step on, as on the VM of 13 December 2026 (suveryn-tracker#366).
-The screen must then point to the old appliance's address, and setup close.
+so the page lost its API from the restore step on, as on the VM of 13 December 2026 (suveryn-tracker#366). Twice: a
+restore that fails after the backup's settings came in, whose failure the screen must show; then one that succeeds,
+whose screen must say "Do not turn off the appliance" until the restore is done, then "Backup restored" with the old
+appliance's address, and setup close once it has been seen.
 """
 
 import json
@@ -190,11 +192,18 @@ def machine() -> dict:
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind((ip, 445))
     listener.listen()
-    threading.Thread(target=lambda: [listener.accept()[0].close() for _ in iter(int, 1)], daemon=True).start()
+    def answer_share():
+        try:
+            while True:
+                listener.accept()[0].close()
+        except OSError:  # closed by main() between the restore's two runs
+            pass
+    threading.Thread(target=answer_share, daemon=True).start()
     time.sleep(1)
     return {"serve": serve, "watch": watch, "host": HOST, "connect": "127.0.0.1", "address": ip, "share": ip,
             "appliance": APPLIANCE, "manifest": OUT / "manifest.yaml", "other": OUT / "other.yaml", "out": OUT,
-            "answers": Path("/var/lib/suveryn/setup/answers"), "fails_once": not REAL, "slow": 90 if REAL else 1}
+            "answers": Path("/var/lib/suveryn/setup/answers"), "fails_once": not REAL, "slow": 90 if REAL else 1,
+            "listener": listener}
 
 
 def direct():
@@ -383,32 +392,47 @@ def restore_flow(browser, m):
     pg.screenshot(path=OUT / "r2-confirm.png", full_page=True)
     pg.get_by_role("button", name="Restore", exact=True).click()
     pg.get_by_role("heading", name="Restoring the backup", level=1).wait_for()
-    # From the restore step on the page's address answers with the backup's site: its polls go unanswered, and the
-    # screen points to the old appliance's address instead of saying "in progress" for good (suveryn-tracker#366).
-    end = pg.get_by_role("heading", name="Backup restored").or_(pg.get_by_text("The appliance now uses its old name"))
-    try:
-        end.first.wait_for(timeout=60000)
-        ended = True
-    except Exception:  # noqa: BLE001 - said below, with what the screen shows
-        ended = False
-    pg.screenshot(path=OUT / "r3-end.png", full_page=True)
+    fails = bool(os.environ.get("STAND_IN_RESTORE_FAIL_AT"))
+    # Until the restore has ended, the screen keeps "Do not turn off the appliance": sampled against the appliance's
+    # own record of it (restore.json). The page loses its API at the restore step; the appliance puts it back.
+    record = Path("/var/lib/suveryn/setup/restore.json")
+    end = pg.get_by_role("heading", name="Backup restored").or_(pg.get_by_text("The restore stopped"))
+    early, ended = [], False
+    for _ in range(240):
+        if end.count():
+            ended = True
+            break
+        state = (json.loads(record.read_text()) if record.exists() else {}).get("state")
+        if state == "restoring" and not pg.get_by_text("Do not turn off the appliance").count():
+            early.append(state)
+        time.sleep(0.5)
+    pg.screenshot(path=OUT / f"r3-end{'-failed' if fails else ''}.png", full_page=True)
     body = pg.inner_text("body")
-    check("the restore's screen shows its end: restored, or the old appliance's address to open", ended,
-          "" if ended else body[:300].replace("\n", " | "))
-    check("the end names the old appliance's address and no longer says not to turn the appliance off",
-          OLD_ADDRESS in body and "Do not turn off the appliance" not in body)
+    if fails:
+        check("a restore that fails after the backup's settings came in shows its failure, with Try again", ended
+              and "The restore stopped" in body and pg.get_by_role("button", name="Try again").count() == 1,
+              "" if ended else body[:300].replace("\n", " | "))
+    else:
+        check("the restore's screen shows its end: Backup restored, with the old appliance's address", ended
+              and "Backup restored" in body and OLD_ADDRESS in body, "" if ended else body[:300].replace("\n", " | "))
+    check("until the restore ended the screen said not to turn the appliance off, and not after", not early
+          and "Do not turn off the appliance" not in body, f"{len(early)} samples without it while restoring")
     check("no CSP violations and no script errors on any screen",
           pg.evaluate("window.__csp.length") == 0 and not errors, f"{pg.evaluate('window.__csp')} {errors}")
     ctx.close()
 
 
 def after_restore(m):
+    if os.environ.get("STAND_IN_RESTORE_FAIL_AT"):
+        check("after a failed restore the setup stays reachable for the screen, and the key is forgotten",
+              Path("/etc/suveryn/nginx-setup.conf").exists() and not (m["answers"] / "recovery-key").exists())
+        return
     for _ in range(60):
-        if not (m["answers"] / "recovery-key").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists():
+        if not m["answers"].exists() and not Path("/etc/suveryn/nginx-setup.conf").exists():
             break
         time.sleep(1)
-    check("setup closes after the restore: setup-complete there, the setup locations, the key and the answers gone",
-          Path("/etc/suveryn/setup-complete").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists()
+    check("setup closes once Backup restored was seen: setup-complete there, the setup locations, the key and the "
+          "answers gone", Path("/etc/suveryn/setup-complete").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists()
           and not m["answers"].exists() and not Path("/etc/suveryn/tls/setup-cert.pem").exists())
 
 
@@ -445,8 +469,19 @@ def main():
     if REAL and RESTORE:
         sys.exit("browser_check.py: --restore stands in for the restore; the real one is the regression round's")
     OUT.mkdir(parents=True, exist_ok=True)
+    if RESTORE:  # a restore that fails late, then one that succeeds, each on the machine as it was before
+        os.environ["STAND_IN_RESTORE_FAIL_AT"] = "Verify"
     m = machine()
     try:
+        if RESTORE:
+            browse(m)
+            after_restore(m)
+            m["serve"].terminate()
+            m["watch"].terminate()
+            m["listener"].shutdown(socket.SHUT_RDWR)  # wakes its accept(), so the port is free for the next run
+            m["listener"].close()
+            del os.environ["STAND_IN_RESTORE_FAIL_AT"]
+            m = machine()
         browse(m)
         after_restore(m) if RESTORE else after(m)
     finally:

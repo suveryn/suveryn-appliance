@@ -70,6 +70,9 @@ SETUP_COMPLETE = ETC / "setup-complete"            # the console reads it (C8), 
 SETUP_CERT = ETC / "tls" / "setup-cert.pem"         # the console shows its fingerprint while setup is open
 NGINX_SETUP = ETC / "nginx-setup.conf"              # the setup locations, included by the site while setup is open
 SEEN_DONE_WAIT = int(ENV("SUVERYN_SETUP_SEEN_DONE_WAIT", str(30 * 60)))  # how long Complete may take to be seen
+# How long a restore's end may take to be seen before setup closes regardless: short, since the old address shows the
+# setup page instead of the chat meanwhile, and a browser refusing the old appliance's certificate never sees it (#366).
+RESTORE_SEEN_WAIT = int(ENV("SUVERYN_SETUP_RESTORE_SEEN_WAIT", "120"))
 
 # Where the machine runs, for the GPU licence check: an office's appliance is on its premises. A test
 # machine in a datacenter (the Pod) says "test" (SUVERYN_SETUP_SITE=test), never "on-premise".
@@ -571,6 +574,13 @@ def chosen_backup(r: dict) -> dict | None:
     return next((c for c in r.get("choices") or [] if isinstance(c, dict) and c.get("file") == file), None)
 
 
+def seen(r: dict | None) -> dict | None:
+    """A restore that is done, as the page receives it: setup may close now (``restore_run``, #366)."""
+    if isinstance(r, dict) and r.get("state") == "done" and ANSWERS.is_dir():
+        (ANSWERS / "restore-seen").touch()
+    return r
+
+
 def restore_progress() -> dict | None:
     """How far a restore is (#56); a request not yet picked up shows as checking or restoring."""
     if (ANSWERS / "restore-check").exists():
@@ -644,9 +654,11 @@ class App:
     def handle(self, method: str, path: str, body: bytes, content_type: str) -> tuple[int, object]:
         route = f"{method} {path}"
         if route == "GET state":
-            return 200, self.state()
+            state = self.state()
+            seen(state["restore"])
+            return 200, state
         if route == "GET restore":
-            return 200, restore_progress()
+            return 200, seen(restore_progress())
         if route == "GET provision":
             p = progress()
             if p and p["state"] == "done":
@@ -1212,8 +1224,11 @@ def restore_run() -> int:
             ident = next((v for k, v in RESTORE_PROVISION_STEPS.items() if line[3:].strip().startswith(k)), None)
             if ident and RESTORE_STEPS.index(ident) > RESTORE_STEPS.index(current):
                 current = ident
+                if RESTORE_STEPS.index(ident) > RESTORE_STEPS.index("restore"):
+                    keep_setup_reachable()
                 step(ident, "running")
     code = proc.wait()
+    keep_setup_reachable()
     forget_restore_secrets(work)
     if code != 0:
         log.write(f"suveryn-provision restore failed ({code})\n")
@@ -1223,10 +1238,28 @@ def restore_run() -> int:
     step("services", "done")
     r["state"] = "done"
     write_file(RESTORE, json.dumps(r, indent=1), 0o644)
+    log.write("restored; waiting for the browser to show Backup restored\n")
+    log.flush()
+    deadline = time.time() + RESTORE_SEEN_WAIT
+    while time.time() < deadline and not (ANSWERS / "restore-seen").exists():
+        time.sleep(1)
     log.write("restored; closing setup\n")
     log.close()
     close_after_restore()
     return 0
+
+
+def keep_setup_reachable() -> None:
+    """At the restore step the backup's settings folder and site take the place of the setup's, without the setup's
+    locations, and nginx restarts on them: the page lost its API there and said "in progress" for good (VM regression
+    of 13 December 2026, #366). Put the locations back, so the page follows the restore and sees how it ends wherever
+    its browser still reaches this address (one that refuses the old appliance's certificate says it lost contact and
+    points to the old address). Setup closes as before: close_after_restore removes them."""
+    if NGINX_SETUP.exists():
+        return
+    write_file(NGINX_SETUP, (HERE / "nginx-setup.conf").read_text().replace("@PORT@", str(PORT)), 0o644)
+    if not ENV("SUVERYN_SETUP_TEST"):
+        provision_module().start_nginx()
 
 
 def close_after_restore() -> None:
