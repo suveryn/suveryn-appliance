@@ -782,6 +782,118 @@ def test_a_machine_installed_under_an_earlier_pin_gets_the_pinned_llama_cpp_buil
     assert not any(fetched(a) for a in ran)
 
 
+def test_uv_keycloak_and_node_from_another_pin_are_replaced_and_never_recorded_as_the_pinned_ones(tmp_path, monkeypatch):
+    """suveryn-tracker#337: a machine installed under earlier pins kept its uv, Keycloak and Node, rebuilt with them, and
+    recorded the new versions. What is there from another pin, or of no known version, goes and is installed again;
+    what is the pinned one stays. On the read-only system nothing can be replaced, and it stops."""
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    monkeypatch.setattr(p, "note", lambda *a: None)
+    folder = tmp_path / "keycloak"
+    (folder / "bin").mkdir(parents=True)
+    assert p.another_pins("Keycloak", "26.8.1", "26.8.2", folder) and not folder.exists()
+    binary = tmp_path / "uv"
+    binary.write_text("")
+    assert p.another_pins("uv", None, "0.13.15", binary) and not binary.exists()
+    binary.write_text("")
+    assert not p.another_pins("uv", "0.13.15", "0.13.15", binary) and binary.exists()
+    monkeypatch.setattr(p, "read_only_system", lambda: True)
+    with pytest.raises(SystemExit):
+        p.another_pins("uv", "0.13.7", "0.13.15", binary)
+    assert binary.exists()
+    # each step asks it, with what is installed: uv and Node by their own word, Keycloak by the record of its unpacking
+    # (before #337, of its last build)
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    asked = []
+    monkeypatch.setattr(p, "another_pins", lambda what, was, pinned, path: (asked.append((what, was, pinned)), False)[1])
+    monkeypatch.setattr(p, "UV", binary)
+    monkeypatch.setattr(p, "says_version", lambda b: "uv 0.13.7 (abc 2026-11-01)" if b == binary else "v22.23.4")
+    p.install_uv()
+    assert asked == [("uv", "0.13.7", p.VERSIONS["uv"]["version"])]
+
+
+class _Archive:
+    """Stands in for a downloaded archive: unpacking makes the folder the real one holds, with its program."""
+
+    def __init__(self, folder: str, program: str, unpacked: list):
+        self.folder, self.program, self.unpacked = folder, program, unpacked
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def extractall(self, where, filter=None):
+        target = Path(where) / self.folder
+        (target / "bin").mkdir(parents=True)
+        (target / "bin" / self.program).write_text("pinned")
+        for sub in ("conf", "providers"):
+            (target / sub).mkdir()
+        self.unpacked.append(self.folder)
+
+
+@pytest.mark.parametrize(("version_file", "build_record", "replaced"), [
+    (None, "keycloak 26.8.1; theme from suveryn-brand@abc\n", True),    # installed before #337, under the earlier pin
+    (None, None, True),                                                  # no record at all: unknown, so replaced
+    ("26.8.1", "keycloak PINNED; theme from suveryn-brand@abc\n", True),  # a record that claims the pin, wrongly
+    ("PINNED", None, False),                                             # the pinned one, not built yet: kept, built
+    (None, "keycloak PINNED; theme from suveryn-brand@old\n", False),    # only the theme moved: kept, built again
+])
+def test_a_keycloak_from_another_pin_is_unpacked_again_before_it_is_built(tmp_path, monkeypatch, version_file, build_record,
+                                                                         replaced):
+    """suveryn-tracker#337: the Keycloak in place is the pinned one, by the record of its unpacking or, on a machine from
+    before, of its last build; any other is removed and the pinned archive unpacked, and only then is it built and
+    recorded."""
+    pinned = p.VERSIONS["keycloak"]["version"]
+    home = tmp_path / "keycloak"
+    for sub in ("bin", "conf", "providers"):
+        (home / sub).mkdir(parents=True)
+    (home / "bin" / "kc.sh").write_text("in place")
+    if version_file:
+        (home / ".suveryn-version").write_text(version_file.replace("PINNED", pinned) + "\n")
+    if build_record:
+        (home / ".suveryn-built").write_text(build_record.replace("PINNED", pinned))
+    unpacked = []
+    monkeypatch.setattr(p, "KEYCLOAK", home)
+    monkeypatch.setattr(p, "VAR", tmp_path / "var")
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    monkeypatch.setattr(p, "download", lambda *a, **k: None)
+    monkeypatch.setattr(p, "run", lambda *a, **k: "")
+    monkeypatch.setattr(p.shutil, "copy2", lambda *a, **k: None)  # the theme, built elsewhere
+    monkeypatch.setattr(p.tarfile, "open", lambda *a, **k: _Archive(f"keycloak-{pinned}", "kc.sh", unpacked))
+    p.keycloak_software()
+    assert bool(unpacked) is replaced
+    assert (home / "bin" / "kc.sh").read_text() == ("pinned" if replaced else "in place")
+    assert (home / ".suveryn-built").read_text() == p.keycloak_built_as()
+    if replaced:
+        assert (home / ".suveryn-version").read_text() == pinned + "\n"
+
+
+@pytest.mark.parametrize(("says", "replaced"), [("v22.23.4", True), ("", True), ("vPINNED", False)])
+def test_a_node_from_another_pin_is_unpacked_again_before_the_chat_ui_is_built(tmp_path, monkeypatch, says, replaced):
+    """suveryn-tracker#337: the chat UI is built with the pinned Node, never with one left by an earlier pin (or one
+    that doesn't say its version) and then recorded as the pinned one."""
+    v = p.VERSIONS["node"]
+    node = tmp_path / "opt" / "node"
+    (node / "bin").mkdir(parents=True)
+    (node / "bin" / "node").write_text("in place")
+    unpacked = []
+    monkeypatch.setattr(p, "OPT", tmp_path / "opt")
+    monkeypatch.setattr(p, "NODE", node)
+    monkeypatch.setattr(p, "UI", tmp_path / "opt" / "ui")
+    monkeypatch.setattr(p, "VAR", tmp_path / "var")
+    monkeypatch.setattr(p, "read_only_system", lambda: False)
+    monkeypatch.setattr(p, "says_version", lambda b: says.replace("PINNED", v["version"]))
+    monkeypatch.setattr(p, "download", lambda *a, **k: None)
+    monkeypatch.setattr(p, "run", lambda *a, **k: "")
+    monkeypatch.setattr(p.shutil, "copytree", lambda src, dst, **k: Path(dst).mkdir(parents=True))
+    monkeypatch.setattr(p.tarfile, "open", lambda *a, **k: _Archive(Path(v["url"]).name.removesuffix(".tar.xz"), "node", unpacked))
+    p.chat_ui()
+    assert bool(unpacked) is replaced
+    assert (node / "bin" / "node").read_text() == ("pinned" if replaced else "in place")
+    assert (tmp_path / "opt" / "ui" / ".suveryn-built").read_text() == p.ui_built_as()
+
+
 def test_llama_server_is_built_without_llama_cpps_own_web_page(tmp_path, monkeypatch):
     """suveryn-tracker#224: the page is downloaded during the build, unpinned, and unused. A build folder made
     with it (a leftover, or a half download that stopped the build) starts again."""
