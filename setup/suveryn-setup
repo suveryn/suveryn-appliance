@@ -69,6 +69,7 @@ USER = "suveryn-setup"
 SETUP_COMPLETE = ETC / "setup-complete"            # the console reads it (C8), so does the unit's condition
 SETUP_CERT = ETC / "tls" / "setup-cert.pem"         # the console shows its fingerprint while setup is open
 NGINX_SETUP = ETC / "nginx-setup.conf"              # the setup locations, included by the site while setup is open
+NGINX_SETUP_API = ETC / "nginx-setup-api.conf"      # its API alone, after a restore brought in the backup's site (#366)
 SEEN_DONE_WAIT = int(ENV("SUVERYN_SETUP_SEEN_DONE_WAIT", str(30 * 60)))  # how long Complete may take to be seen
 # How long a restore's end may take to be seen before setup closes regardless: short, since the old address shows the
 # setup page instead of the chat meanwhile, and a browser refusing the old appliance's certificate never sees it (#366).
@@ -575,8 +576,9 @@ def chosen_backup(r: dict) -> dict | None:
 
 
 def seen(r: dict | None) -> dict | None:
-    """A restore that is done, as the page receives it: setup may close now (``restore_run``, #366)."""
-    if isinstance(r, dict) and r.get("state") == "done" and ANSWERS.is_dir():
+    """A restore that ended, as the page receives it: setup may close now, or after a failure once the backup's settings
+    came in, take its API away (``restore_run``, #366)."""
+    if isinstance(r, dict) and r.get("state") in ("done", "failed") and ANSWERS.is_dir():
         (ANSWERS / "restore-seen").touch()
     return r
 
@@ -666,6 +668,8 @@ class App:
             return 200, p
         if route not in WRITES:
             return problem(message("request.not_found"))
+        if SETUP_COMPLETE.exists():  # a restore brought the office's settings in (or setup closed): no answer changes now
+            return problem(message("setup.restore_started" if restore_progress() else "setup.provisioning_started"))
         # A body must say what it is (a cross-site form can't send these types without the browser
         # asking first); POST provision and POST restore/start have none.
         if route == "POST manifest" and content_type != "application/octet-stream":
@@ -1190,6 +1194,7 @@ def restore_run() -> int:
     found = read_json(RESTORE, {}) or {}
     backup = chosen_backup(found) or found.get("backup") or {}
     remove(ANSWERS / "restore-start")
+    remove(ANSWERS / "restore-seen")
     r = {"state": "restoring", "backup": backup, "address": f"https://{backup.get('appliance', '')}.local",
          "steps": [{"id": s, "state": "waiting"} for s in RESTORE_STEPS]}
 
@@ -1234,30 +1239,59 @@ def restore_run() -> int:
         log.write(f"suveryn-provision restore failed ({code})\n")
         r["state"], r["message"] = "failed", message("backup.restore_failed")
         step(current, "failed")
+        if SETUP_COMPLETE.exists():
+            # The backup's settings came in before it failed: the office's data is on this appliance now, so the open
+            # setup takes no new answers (serve refuses them) and its API goes once the page has the failure.
+            log.write("failed after the backup's settings came in; the setup's API goes once the browser shows it\n")
+            log.flush()
+            wait_until_seen()
+            setup_api_gone()
         return 1
     step("services", "done")
     r["state"] = "done"
     write_file(RESTORE, json.dumps(r, indent=1), 0o644)
     log.write("restored; waiting for the browser to show Backup restored\n")
     log.flush()
-    deadline = time.time() + RESTORE_SEEN_WAIT
-    while time.time() < deadline and not (ANSWERS / "restore-seen").exists():
-        time.sleep(1)
+    wait_until_seen()
     log.write("restored; closing setup\n")
     log.close()
     close_after_restore()
     return 0
 
 
+def wait_until_seen() -> None:
+    """Until the page has received how the restore ended (``seen``), at most RESTORE_SEEN_WAIT."""
+    deadline = time.time() + RESTORE_SEEN_WAIT
+    while time.time() < deadline and not (ANSWERS / "restore-seen").exists():
+        time.sleep(1)
+
+
+def setup_api_locations() -> str:
+    """The setup's API location, as the setup locations have it (nginx-setup.conf), without its page at ``/``."""
+    text = (HERE / "nginx-setup.conf").read_text().replace("@PORT@", str(PORT))
+    m = re.search(r"^location /setup/v1/ \{.*?^\}\n", text, re.M | re.S)
+    if not m:
+        raise SystemExit("suveryn-setup: nginx-setup.conf has no /setup/v1/ location")
+    return "# The setup's API alone while a restore finishes (suveryn-setup, #366); gone when setup closes.\n" + m.group(0)
+
+
 def keep_setup_reachable() -> None:
     """At the restore step the backup's settings folder and site take the place of the setup's, without the setup's
     locations, and nginx restarts on them: the page lost its API there and said "in progress" for good (VM regression
-    of 13 December 2026, #366). Put the locations back, so the page follows the restore and sees how it ends wherever
-    its browser still reaches this address (one that refuses the old appliance's certificate says it lost contact and
-    points to the old address). Setup closes as before: close_after_restore removes them."""
-    if NGINX_SETUP.exists():
+    of 13 December 2026, #366). Put the API back, so the page follows the restore and sees how it ends wherever its
+    browser still reaches this address (one that refuses the old appliance's certificate says it lost contact and
+    points to the old address). The API alone: the old address shows the chat, never the setup page, and a power cut
+    before setup closes leaves at most an API that no longer answers, never the setup page in place of the chat."""
+    if NGINX_SETUP.exists() or NGINX_SETUP_API.exists():
         return
-    write_file(NGINX_SETUP, (HERE / "nginx-setup.conf").read_text().replace("@PORT@", str(PORT)), 0o644)
+    write_file(NGINX_SETUP_API, setup_api_locations(), 0o644)
+    if not ENV("SUVERYN_SETUP_TEST"):
+        provision_module().start_nginx()
+
+
+def setup_api_gone() -> None:
+    remove(NGINX_SETUP)
+    remove(NGINX_SETUP_API)
     if not ENV("SUVERYN_SETUP_TEST"):
         provision_module().start_nginx()
 
@@ -1266,10 +1300,8 @@ def close_after_restore() -> None:
     """The restored office's settings are in place (its setup-complete among them): close the web setup."""
     if not SETUP_COMPLETE.exists():
         write_file(SETUP_COMPLETE, time.strftime("%Y-%m-%dT%H:%M:%SZ\n", time.gmtime()), 0o644)
-    remove(NGINX_SETUP)
     remove(SETUP_CERT)
-    if not ENV("SUVERYN_SETUP_TEST"):
-        provision_module().start_nginx()
+    setup_api_gone()
     shutil.rmtree(ANSWERS, ignore_errors=True)
     if Path("/run/systemd/system").is_dir() and not ENV("SUVERYN_SETUP_TEST"):
         run("systemctl", "disable", "suveryn-setup.service", "suveryn-setup-provision.path")

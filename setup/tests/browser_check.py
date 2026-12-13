@@ -33,7 +33,8 @@ Restore from a backup with a share and a recovery key file, the backup found, Re
 stand_in_restore.py stands in for suveryn-backup's find and check and for suveryn-provision restore, and does to the
 web what the real restore does: the backup's site and certificate replace the setup's, without the setup locations,
 so the page lost its API from the restore step on, as on the VM of 13 December 2026 (suveryn-tracker#366). Twice: a
-restore that fails after the backup's settings came in, whose failure the screen must show; then one that succeeds,
+restore that fails after the backup's settings came in, whose failure the screen must show, after which the setup takes
+no answers and its API goes; then one that succeeds,
 whose screen must say "Do not turn off the appliance" until the restore is done, then "Backup restored" with the old
 appliance's address, and setup close once it has been seen.
 """
@@ -390,9 +391,20 @@ def restore_flow(browser, m):
     pg.get_by_role("heading", name="Restore this backup?", level=1).wait_for(timeout=60000)
     check("the backup is found and checked with the key before anything is replaced", True)
     pg.screenshot(path=OUT / "r2-confirm.png", full_page=True)
+    fails = bool(os.environ.get("STAND_IN_RESTORE_FAIL_AT"))
+    # A second browser that trusts the setup's own certificate only, as a person's does after accepting it: at the
+    # restore step the old appliance's certificate comes in, and it loses the page.
+    spki = subprocess.run("openssl x509 -in /etc/suveryn/tls/setup-cert.pem -pubkey -noout | openssl pkey -pubin -outform der"
+                          " | openssl dgst -sha256 -binary | base64", shell=True, capture_output=True, text=True).stdout.strip()
+    strict = None if fails else browser.browser_type.launch(args=[
+        f"--host-resolver-rules=MAP {m['host']} {m['connect']}", "--no-proxy-server", f"--ignore-certificate-errors-spki-list={spki}"],
+        env={k: v for k, v in os.environ.items() if "proxy" not in k.lower()})
     pg.get_by_role("button", name="Restore", exact=True).click()
     pg.get_by_role("heading", name="Restoring the backup", level=1).wait_for()
-    fails = bool(os.environ.get("STAND_IN_RESTORE_FAIL_AT"))
+    if strict:
+        other = strict.new_page(locale="en-GB")
+        other.goto(f"https://{m['host']}/")
+        other.get_by_role("heading", name="Restoring the backup", level=1).wait_for()
     # Until the restore has ended, the screen keeps "Do not turn off the appliance": sampled against the appliance's
     # own record of it (restore.json). The page loses its API at the restore step; the appliance puts it back.
     record = Path("/var/lib/suveryn/setup/restore.json")
@@ -409,14 +421,25 @@ def restore_flow(browser, m):
     pg.screenshot(path=OUT / f"r3-end{'-failed' if fails else ''}.png", full_page=True)
     body = pg.inner_text("body")
     if fails:
-        check("a restore that fails after the backup's settings came in shows its failure, with Try again", ended
-              and "The restore stopped" in body and pg.get_by_role("button", name="Try again").count() == 1,
-              "" if ended else body[:300].replace("\n", " | "))
+        check("a restore that fails after the backup's settings came in shows its failure: contact the partner, no Try "
+              "again", ended and "The restore stopped" in body and "contact your partner" in body
+              and pg.get_by_role("button", name="Try again").count() == 0, "" if ended else body[:300].replace("\n", " | "))
     else:
         check("the restore's screen shows its end: Backup restored, with the old appliance's address", ended
               and "Backup restored" in body and OLD_ADDRESS in body, "" if ended else body[:300].replace("\n", " | "))
     check("until the restore ended the screen said not to turn the appliance off, and not after", not early
           and "Do not turn off the appliance" not in body, f"{len(early)} samples without it while restoring")
+    if strict:
+        try:
+            other.get_by_text("This page lost contact with the appliance").wait_for(timeout=30000)
+        except Exception:  # noqa: BLE001 - said below
+            pass
+        other.screenshot(path=OUT / "r3-lost-contact.png", full_page=True)
+        text = other.inner_text("body")
+        check("a browser that trusts only the setup's certificate loses the page at the restore step: it says so, where "
+              "the end shows, and still not to turn the appliance off", "This page lost contact with the appliance" in text
+              and OLD_ADDRESS in text and "Do not turn off the appliance" in text, text[:300].replace("\n", " | "))
+        strict.close()
     check("no CSP violations and no script errors on any screen",
           pg.evaluate("window.__csp.length") == 0 and not errors, f"{pg.evaluate('window.__csp')} {errors}")
     ctx.close()
@@ -424,8 +447,13 @@ def restore_flow(browser, m):
 
 def after_restore(m):
     if os.environ.get("STAND_IN_RESTORE_FAIL_AT"):
-        check("after a failed restore the setup stays reachable for the screen, and the key is forgotten",
-              Path("/etc/suveryn/nginx-setup.conf").exists() and not (m["answers"] / "recovery-key").exists())
+        for _ in range(30):
+            if not Path("/etc/suveryn/nginx-setup-api.conf").exists():
+                break
+            time.sleep(1)
+        check("after it, the setup's API is gone (the office's settings are in place) and the key is forgotten",
+              not Path("/etc/suveryn/nginx-setup-api.conf").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists()
+              and not (m["answers"] / "recovery-key").exists())
         return
     for _ in range(60):
         if not m["answers"].exists() and not Path("/etc/suveryn/nginx-setup.conf").exists():
@@ -433,7 +461,8 @@ def after_restore(m):
         time.sleep(1)
     check("setup closes once Backup restored was seen: setup-complete there, the setup locations, the key and the "
           "answers gone", Path("/etc/suveryn/setup-complete").exists() and not Path("/etc/suveryn/nginx-setup.conf").exists()
-          and not m["answers"].exists() and not Path("/etc/suveryn/tls/setup-cert.pem").exists())
+          and not Path("/etc/suveryn/nginx-setup-api.conf").exists() and not m["answers"].exists()
+          and not Path("/etc/suveryn/tls/setup-cert.pem").exists())
 
 
 def after(m):

@@ -109,13 +109,16 @@ with a reference for a failure nobody planned for.
   appliance's network mode and name) and **services**. The key and the share's password are deleted
   afterwards whether it worked or not. On success setup closes as below; the appliance now answers at
   the old name, so the screen points there. At the restore step the backup's settings folder and site replace the
-  setup's, without the setup locations, and nginx restarts on them; from the next step the setup puts its locations
-  back, so the page follows the restore to its end or its failure. Once it is done, setup closes when the page has
-  received it (`GET restore` or `GET state`), or after two minutes (`SUVERYN_SETUP_RESTORE_SEEN_WAIT`), since the
-  old address shows the setup page instead of the chat until then. A browser that refuses the old appliance's
-  certificate still loses the page: from the restore step on, five unanswered polls in a row have the screen say it
-  lost contact and point to the old address, where the restore can be seen to end, keeping "Do not turn off the
-  appliance" (suveryn-tracker#366).
+  setup's, without the setup locations, and nginx restarts on them; from the next step the setup puts its API back
+  (`nginx-setup-api.conf`, the API alone: the old address shows the chat, and a power cut before setup closes leaves at
+  most an API that no longer answers), so the page follows the restore to its end or its failure. Once it is done,
+  setup closes when the page has received it (`GET restore` or `GET state`), or after two minutes
+  (`SUVERYN_SETUP_RESTORE_SEEN_WAIT`). Once the backup's settings are in place the office's data is on the appliance,
+  so the setup takes no answer any more (`setup.restore_started`), and a restore that fails after that takes its API
+  away once the page has received the failure, which says to contact the partner, without Try again. A browser that
+  refuses the old appliance's certificate still loses the page: from the restore step on, five unanswered polls in a
+  row have the screen say it lost contact and point to the old address, where its sign-in page shows once the
+  restore is done, keeping "Do not turn off the appliance" (suveryn-tracker#366).
 
 ## Provisioning and closing
 
@@ -179,14 +182,15 @@ in for suveryn-provision (`stand_in_provision.py`: the same steps, with the real
 the outgoing-traffic check, the identity and the portal's key.
 
 **The restore in a browser (`--restore`):** the same machine, then Restore from a backup with a share and a recovery
-key file, the backup found and confirmed, and Restore, twice (10 checks). First a restore that fails after the backup's
-settings came in: the screen shows the failure with Try again, and the setup stays reachable. Then one that succeeds:
-"Do not turn off the appliance" stays on screen while the appliance's own record says restoring, then Backup restored
-with the old appliance's address, and setup closes once that was seen. `stand_in_restore.py` stands in for
-suveryn-backup's `find` and `check` and for suveryn-provision's `restore`, and does to the web what the real restore
-does at its restore step (the backup's site and certificate in place of the setup's, without the setup locations), as
-on the VM of 13 December 2026. The browser accepts any certificate, so the lost-contact screen isn't reached here:
-suveryn-core's `restore.test.tsx` holds its rule. The real restore is the regression round's.
+key file, the backup found and confirmed, and Restore, twice (11 checks). First a restore that fails after the backup's
+settings came in: the screen shows the failure, says to contact the partner without Try again, and the setup's API then
+goes. Then one that succeeds: "Do not turn off the appliance" stays on screen while the appliance's own record says
+restoring, then Backup restored with the old appliance's address, and setup closes once that was seen; a second
+browser that trusts only the setup's certificate loses the page at the restore step and says so, with the old address
+and the warning. `stand_in_restore.py` stands in for suveryn-backup's `find` and `check` and for suveryn-provision's
+`restore`, and does to the web what the real restore does at its restore step (the backup's site and certificate in
+place of the setup's, without the setup locations), as on the VM of 13 December 2026. The real restore, and its name
+change, are the regression round's.
 
 **On the read-only system (6a):** `image/mkosi/test/run-vm-tests` installs the test system from its
 stick in a virtual machine with a TPM, and its step 4b boots the installed disk with port 443
