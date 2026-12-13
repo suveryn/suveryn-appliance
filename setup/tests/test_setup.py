@@ -877,8 +877,9 @@ def test_after_the_restore_step_the_setup_api_alone_comes_back_and_goes_when_set
     # the page's API from the step after the restore step on, the setup page itself never (#366)
     assert notes.read_text().splitlines() == ["PostgreSQL 16 + pgvector False", "Model files (x) True", "Network mode True",
                                               "Starting the services True", "Verify True"]
-    api_file = s.setup_api_locations()
-    assert "location /setup/v1/ {" in api_file and "location = /" not in api_file and "deny all;" in api_file
+    api_file = s.setup_api_locations()  # the page at /setup and the API, never at / (the backup's chat stays there)
+    assert "location = /setup {" in api_file and "location /setup/v1/ {" in api_file and "location = / {" not in api_file
+    assert api_file.count("deny all;") == 2
     assert not s.NGINX_SETUP_API.exists() and not s.NGINX_SETUP.exists() and not s.ANSWERS.exists()
 
 
@@ -899,17 +900,27 @@ def test_setup_closes_once_the_page_has_the_end_or_after_the_wait(s, api, tmp_pa
     assert not t.is_alive() and not s.ANSWERS.exists() and not s.NGINX_SETUP_API.exists()
 
 
-def test_a_failure_after_the_backups_settings_came_in_is_shown_then_the_setup_takes_no_answers(s, api, tmp_path):
+def test_a_failure_after_the_backups_settings_came_in_stays_to_be_seen_and_the_setup_takes_no_answers(s, api, tmp_path):
     restore_started(s, api, tmp_path, fail_after="Network mode")
     assert s.restore_run() == 1
     r = json.loads(s.RESTORE.read_text())
-    assert r["state"] == "failed" and [st["state"] for st in r["steps"]][:3] == ["done", "done", "done"]
-    assert not s.NGINX_SETUP_API.exists() and not s.NGINX_SETUP.exists()  # its API gone once the failure was there to see
+    assert r["state"] == "failed" and [st["state"] for st in r["steps"]][:3] == ["done", "done", "done"] and s.settings_in()
+    assert s.NGINX_SETUP_API.exists() and not s.NGINX_SETUP.exists()  # the failure shows at /setup, at the old address too
     assert not (s.ANSWERS / "recovery-key").exists()
     # the office's settings are on this appliance now: no new restore, no other answer
     assert api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE}) \
         == refused("setup.restore_started", 409)
     assert api("PUT", "answers/network", {"mode": "connected", "outgoing": "approved"}) == refused("setup.restore_started", 409)
+
+
+def test_a_failure_in_the_restore_step_can_be_tried_again(s, api, tmp_path):
+    # suveryn-provision stopped before its next step: the restore step failed, and the screen offers Try again; the setup
+    # decides by the same fact (the restore step done or not), so it takes the answers again (suveryn-provision restore
+    # is safe to repeat)
+    restore_started(s, api, tmp_path, fail_after="Restoring the backup")
+    assert s.restore_run() == 1
+    assert json.loads(s.RESTORE.read_text())["steps"][1]["state"] == "failed" and not s.settings_in()
+    assert api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE})[0] == 202
 
 
 def damaged_target(s, api, tmp_path, days: list[str], unreadable: list[str], checks: dict[str, str]) -> Path:

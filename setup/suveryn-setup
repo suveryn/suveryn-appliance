@@ -69,7 +69,7 @@ USER = "suveryn-setup"
 SETUP_COMPLETE = ETC / "setup-complete"            # the console reads it (C8), so does the unit's condition
 SETUP_CERT = ETC / "tls" / "setup-cert.pem"         # the console shows its fingerprint while setup is open
 NGINX_SETUP = ETC / "nginx-setup.conf"              # the setup locations, included by the site while setup is open
-NGINX_SETUP_API = ETC / "nginx-setup-api.conf"      # its API alone, after a restore brought in the backup's site (#366)
+NGINX_SETUP_API = ETC / "nginx-setup-api.conf"      # its page at /setup and its API, after a restore brought in the backup's site (#366)
 SEEN_DONE_WAIT = int(ENV("SUVERYN_SETUP_SEEN_DONE_WAIT", str(30 * 60)))  # how long Complete may take to be seen
 # How long a restore's end may take to be seen before setup closes regardless: short, since the old address shows the
 # setup page instead of the chat meanwhile, and a browser refusing the old appliance's certificate never sees it (#366).
@@ -576,11 +576,18 @@ def chosen_backup(r: dict) -> dict | None:
 
 
 def seen(r: dict | None) -> dict | None:
-    """A restore that ended, as the page receives it: setup may close now, or after a failure once the backup's settings
-    came in, take its API away (``restore_run``, #366)."""
-    if isinstance(r, dict) and r.get("state") in ("done", "failed") and ANSWERS.is_dir():
+    """A restore that is done, as the page receives it: setup may close now (``restore_run``, #366)."""
+    if isinstance(r, dict) and r.get("state") == "done" and ANSWERS.is_dir():
         (ANSWERS / "restore-seen").touch()
     return r
+
+
+def settings_in() -> bool:
+    """Whether a restore's restore step is done: the backup's databases and settings folder are in place, the office's
+    data is on this appliance. The one fact the setup and its screen decide by (``settingsIn`` there, #366)."""
+    r = read_json(RESTORE)
+    return isinstance(r, dict) and any(isinstance(st, dict) and st.get("id") == "restore" and st.get("state") == "done"
+                                       for st in r.get("steps") or [])
 
 
 def restore_progress() -> dict | None:
@@ -668,8 +675,8 @@ class App:
             return 200, p
         if route not in WRITES:
             return problem(message("request.not_found"))
-        if SETUP_COMPLETE.exists():  # a restore brought the office's settings in (or setup closed): no answer changes now
-            return problem(message("setup.restore_started" if restore_progress() else "setup.provisioning_started"))
+        if settings_in():  # the office's data is on this appliance now: no answer changes, no new restore
+            return problem(message("setup.restore_started"))
         # A body must say what it is (a cross-site form can't send these types without the browser
         # asking first); POST provision and POST restore/start have none.
         if route == "POST manifest" and content_type != "application/octet-stream":
@@ -1239,13 +1246,11 @@ def restore_run() -> int:
         log.write(f"suveryn-provision restore failed ({code})\n")
         r["state"], r["message"] = "failed", message("backup.restore_failed")
         step(current, "failed")
-        if SETUP_COMPLETE.exists():
-            # The backup's settings came in before it failed: the office's data is on this appliance now, so the open
-            # setup takes no new answers (serve refuses them) and its API goes once the page has the failure.
-            log.write("failed after the backup's settings came in; the setup's API goes once the browser shows it\n")
-            log.flush()
-            wait_until_seen()
-            setup_api_gone()
+        if settings_in():
+            # The backup's settings came in before it failed: the office's data is on this appliance now. The setup takes
+            # no answer (serve refuses them) and closes no further; its page at /setup and its API stay, so the failure
+            # can be seen at the old address too, and the partner finishes the restore (suveryn-provision restore).
+            log.write("failed after the backup's settings came in: the setup takes no answer; the failure shows at /setup\n")
         return 1
     step("services", "done")
     r["state"] = "done"
@@ -1267,12 +1272,15 @@ def wait_until_seen() -> None:
 
 
 def setup_api_locations() -> str:
-    """The setup's API location, as the setup locations have it (nginx-setup.conf), without its page at ``/``."""
+    """The setup's locations for the backup's site: its page at ``/setup`` (``/`` stays the backup's chat) and its API,
+    as nginx-setup.conf has them. The page's own paths (its API, its files) are from the site's root either way."""
     text = (HERE / "nginx-setup.conf").read_text().replace("@PORT@", str(PORT))
-    m = re.search(r"^location /setup/v1/ \{.*?^\}\n", text, re.M | re.S)
-    if not m:
-        raise SystemExit("suveryn-setup: nginx-setup.conf has no /setup/v1/ location")
-    return "# The setup's API alone while a restore finishes (suveryn-setup, #366); gone when setup closes.\n" + m.group(0)
+    page = re.search(r"^location = / \{.*?^\}\n", text, re.M | re.S)
+    api = re.search(r"^location /setup/v1/ \{.*?^\}\n", text, re.M | re.S)
+    if not page or not api:
+        raise SystemExit("suveryn-setup: nginx-setup.conf lacks the page's or the API's location")
+    return ("# The setup's page and API at /setup while a restore finishes (suveryn-setup, #366); gone when setup closes.\n"
+            + page.group(0).replace("location = / {", "location = /setup {", 1) + api.group(0))
 
 
 def keep_setup_reachable() -> None:
@@ -1280,8 +1288,9 @@ def keep_setup_reachable() -> None:
     locations, and nginx restarts on them: the page lost its API there and said "in progress" for good (VM regression
     of 13 December 2026, #366). Put the API back, so the page follows the restore and sees how it ends wherever its
     browser still reaches this address (one that refuses the old appliance's certificate says it lost contact and
-    points to the old address). The API alone: the old address shows the chat, never the setup page, and a power cut
-    before setup closes leaves at most an API that no longer answers, never the setup page in place of the chat."""
+    points to the old address's /setup, where the same page shows the end). At /setup, never at /: the old address shows
+    the chat, and a power cut before setup closes leaves the chat in place, with at most a page at /setup that says the
+    appliance doesn't answer."""
     if NGINX_SETUP.exists() or NGINX_SETUP_API.exists():
         return
     write_file(NGINX_SETUP_API, setup_api_locations(), 0o644)
