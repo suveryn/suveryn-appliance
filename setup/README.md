@@ -12,7 +12,7 @@ and keeps the office's answers, runs provisioning with them, and closes setup on
 | [`systemd/`](systemd) | `suveryn-setup.service` (prepare, then serve), `suveryn-setup-provision.path` and `.service` |
 | [`nginx-setup.conf`](nginx-setup.conf) | The setup locations: the page at `/` and the API at `/setup/v1/`, from private addresses only, each response closing its connection so the chat is at `/` the moment setup closes |
 | [`nginx-setup-site.conf.template`](nginx-setup-site.conf.template) | The site before provisioning: only those locations and the page's files |
-| [`tests/`](tests) | Unit tests, and a browser check from Welcome to Complete |
+| [`tests/`](tests) | Unit tests, and a browser check from Welcome to Complete, and of a restore to its end |
 
 `suveryn-provision image` installs the units and the `suveryn-setup` user; the units run this folder
 from the image's checkout at `/opt/suveryn/appliance`. The read-only system (`image/mkosi`) carries
@@ -108,7 +108,17 @@ with a reference for a failure nobody planned for.
   `== step` lines turned into five steps: **database**, **restore**, **models**, **network** (the old
   appliance's network mode and name) and **services**. The key and the share's password are deleted
   afterwards whether it worked or not. On success setup closes as below; the appliance now answers at
-  the old name, so the screen points there.
+  the old name, so the screen points there. At the restore step the backup's settings folder and site replace the
+  setup's, without the setup locations, and nginx restarts on them; from the next step the setup puts its page back at
+  `/setup` and its API (`nginx-setup-api.conf`; `/` stays the backup's chat, so a power cut before setup closes leaves
+  the chat in place), and the page follows the restore to its end or its failure. Once it is done, setup closes when
+  the page has received it (`GET restore` or `GET state`), or after two minutes (`SUVERYN_SETUP_RESTORE_SEEN_WAIT`).
+  Once the restore step is done the office's data is on the appliance, so the setup takes no answer any more
+  (`setup.restore_started`; the screen decides by the same fact). A restore that fails after that keeps `/setup`, where
+  the failure shows, saying to contact the partner, without Try again: the partner finishes it with `suveryn-provision
+  restore`. A browser that refuses the old appliance's certificate loses the page at the restore step: five
+  unanswered polls in a row from then have the screen say it lost contact and point to the old address's `/setup`,
+  keeping "Do not turn off the appliance" (suveryn-tracker#366).
 
 ## Provisioning and closing
 
@@ -161,6 +171,7 @@ python3 -m pytest setup/tests                                   # any machine wi
 sudo /opt/check/bin/python setup/tests/browser_check.py         # a disposable machine only: see its header
 sudo image/mkosi/test/run-vm-tests                              # step 4b: the web setup on the installed test system (#37 part 6a)
 sudo /opt/check/bin/python setup/tests/browser_check.py --real  # a FRESH test GPU machine: the real provisioning (#37 part 6b)
+sudo /opt/check/bin/python setup/tests/browser_check.py --restore  # a disposable machine: a restore, its tools stood in for
 ```
 
 **The browser check** serves suveryn-core's production setup page with nginx and the appliance's real
@@ -169,6 +180,17 @@ manifest for another appliance, a share outside the office's network, a provisio
 again, Complete, and the switch to the real site afterwards (18 checks, no CSP violations). It stands
 in for suveryn-provision (`stand_in_provision.py`: the same steps, with the real TLS and nginx site),
 the outgoing-traffic check, the identity and the portal's key.
+
+**The restore in a browser (`--restore`):** the same machine, then Restore from a backup with a share and a recovery
+key file, the backup found and confirmed, and Restore, twice (12 checks). First a restore that fails after the backup's
+settings came in: the screen shows the failure and says to contact the partner, without Try again, and the old
+address's `/setup` shows it too. Then one that succeeds: "Do not turn off the appliance" stays on screen while the
+appliance's own record says restoring, then Backup restored with the old appliance's address, and setup closes once
+that was seen; a second browser that trusts only the setup's certificate loses the page at the restore step and says
+so, with the old address's `/setup` and the warning. `stand_in_restore.py` stands in for suveryn-backup's `find` and
+`check` and for suveryn-provision's `restore`, and does to the web what the real restore does at its restore step (the
+backup's site and certificate in place of the setup's, without the setup locations), as on the VM of 13 December 2026.
+The real restore, and its name change, are the regression round's.
 
 **On the read-only system (6a):** `image/mkosi/test/run-vm-tests` installs the test system from its
 stick in a virtual machine with a TPM, and its step 4b boots the installed disk with port 443

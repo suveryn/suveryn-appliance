@@ -12,6 +12,7 @@ import datetime
 import importlib.machinery
 import importlib.util
 import json
+import time
 import os
 import re
 import stat
@@ -46,7 +47,7 @@ def load(tmp: Path, **env):
     """A fresh copy of the tool whose folders are all under tmp."""
     defaults = {"SUVERYN_SETUP_TEST": "1", "SUVERYN_SETUP_DIR": tmp / "setup", "SUVERYN_ETC": tmp / "etc",
                 "SUVERYN_VAR": tmp / "var", "SUVERYN_NGINX": tmp / "nginx", "SUVERYN_LOGS": tmp / "log",
-                "SUVERYN_SETUP_WORK": tmp / "run", "SUVERYN_SETUP_SEEN_DONE_WAIT": "5",
+                "SUVERYN_SETUP_WORK": tmp / "run", "SUVERYN_SETUP_SEEN_DONE_WAIT": "5", "SUVERYN_SETUP_RESTORE_SEEN_WAIT": "0",
                 "SUVERYN_SETUP_SHARE_TIMEOUT": "0.5", "SUVERYN_PORTAL_KEYS": tmp / "portal-keys",
                 "SUVERYN_CORE_MESSAGES": CORE_MESSAGES}
     for k, v in {**defaults, **env}.items():
@@ -833,6 +834,93 @@ for t in ("PostgreSQL 16 + pgvector", "Restoring the backup", "Model files (x)",
     assert done["state"] == "done" and done["address"] == "https://notary-ghent.local"
     assert [st["state"] for st in done["steps"]] == ["done"] * 5
     assert s.SETUP_COMPLETE.exists() and not s.ANSWERS.exists()  # the key and the answers gone with setup
+
+
+def restore_started(s, api, tmp_path, fail_after: str | None = None) -> Path:
+    """A restore checked and started, whose stand-in suveryn-provision does at its restore step what the real one does
+    to the setup (the backup's settings folder in place of the setup's: its setup-complete, no setup locations) and,
+    at each later step, notes whether the setup's API is back. With ``fail_after``, it fails after that step."""
+    notes = tmp_path / "api-back.txt"
+    s.BACKUP_TOOL = stand_in(tmp_path / "backup-tool", f"""import json, sys
+args = sys.argv[1:]
+backup = {{"file": "suveryn-backup_notary-ghent_20261023T023900Z.tar.zst.age", "at": "2026-10-23T02:39:00Z", "size": 1,
+          "appliance": "notary-ghent"}}
+if "find" in args:
+    print(json.dumps({{"found": True, "backups": [backup]}}))
+else:
+    print(json.dumps({{"usable": True, "file": backup["file"], "created": backup["at"], "appliance": "notary-ghent"}}))
+""")
+    s.PROVISION = stand_in(tmp_path / "provision", f"""import os, sys
+from pathlib import Path
+etc = Path({str(s.ETC)!r})
+for t in ("PostgreSQL 16 + pgvector", "Restoring the backup", "Model files (x)", "Network mode", "Starting the services", "Verify"):
+    print("== " + t, flush=True)
+    if t == "Restoring the backup":
+        (etc / "nginx-setup.conf").unlink(missing_ok=True)
+        (etc / "setup-complete").write_text("2026-10-01T09:00:00Z\\n")
+    else:
+        import time; time.sleep(0.3)  # the setup service reads the line before this note
+        open({str(notes)!r}, "a").write(t + " " + str((etc / "nginx-setup-api.conf").exists()) + "\\n")
+    if {fail_after!r} and t.startswith({fail_after!r} or "-"):
+        sys.exit(1)
+""")
+    s.write_file(s.NGINX_SETUP, "location = / {}\n")  # as prepare left it
+    assert api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE})[0] == 202
+    assert s.restore_check() == 0
+    assert api("POST", "restore/start", {"file": "suveryn-backup_notary-ghent_20261023T023900Z.tar.zst.age"})[0] == 200
+    return notes
+
+
+def test_after_the_restore_step_the_setup_api_alone_comes_back_and_goes_when_setup_closes(s, api, tmp_path):
+    notes = restore_started(s, api, tmp_path)
+    assert s.restore_run() == 0
+    # the page's API from the step after the restore step on, the setup page itself never (#366)
+    assert notes.read_text().splitlines() == ["PostgreSQL 16 + pgvector False", "Model files (x) True", "Network mode True",
+                                              "Starting the services True", "Verify True"]
+    api_file = s.setup_api_locations()  # the page at /setup and the API, never at / (the backup's chat stays there)
+    assert "location = /setup {" in api_file and "location /setup/v1/ {" in api_file and "location = / {" not in api_file
+    assert api_file.count("deny all;") == 2
+    assert not s.NGINX_SETUP_API.exists() and not s.NGINX_SETUP.exists() and not s.ANSWERS.exists()
+
+
+def test_setup_closes_once_the_page_has_the_end_or_after_the_wait(s, api, tmp_path, monkeypatch):
+    import threading
+    restore_started(s, api, tmp_path)
+    monkeypatch.setattr(s, "RESTORE_SEEN_WAIT", 30)
+    t = threading.Thread(target=s.restore_run)
+    t.start()
+    for _ in range(100):
+        if (json.loads(s.RESTORE.read_text()) if s.RESTORE.exists() else {}).get("state") == "done":
+            break
+        time.sleep(0.1)
+    time.sleep(1.5)
+    assert t.is_alive() and s.ANSWERS.exists() and s.NGINX_SETUP_API.exists()  # waiting for the page
+    assert api("GET", "restore")[1]["state"] == "done"
+    t.join(5)
+    assert not t.is_alive() and not s.ANSWERS.exists() and not s.NGINX_SETUP_API.exists()
+
+
+def test_a_failure_after_the_backups_settings_came_in_stays_to_be_seen_and_the_setup_takes_no_answers(s, api, tmp_path):
+    restore_started(s, api, tmp_path, fail_after="Network mode")
+    assert s.restore_run() == 1
+    r = json.loads(s.RESTORE.read_text())
+    assert r["state"] == "failed" and [st["state"] for st in r["steps"]][:3] == ["done", "done", "done"] and s.settings_in()
+    assert s.NGINX_SETUP_API.exists() and not s.NGINX_SETUP.exists()  # the failure shows at /setup, at the old address too
+    assert not (s.ANSWERS / "recovery-key").exists()
+    # the office's settings are on this appliance now: no new restore, no other answer
+    assert api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE}) \
+        == refused("setup.restore_started", 409)
+    assert api("PUT", "answers/network", {"mode": "connected", "outgoing": "approved"}) == refused("setup.restore_started", 409)
+
+
+def test_a_failure_in_the_restore_step_can_be_tried_again(s, api, tmp_path):
+    # suveryn-provision stopped before its next step: the restore step failed, and the screen offers Try again; the setup
+    # decides by the same fact (the restore step done or not), so it takes the answers again (suveryn-provision restore
+    # is safe to repeat)
+    restore_started(s, api, tmp_path, fail_after="Restoring the backup")
+    assert s.restore_run() == 1
+    assert json.loads(s.RESTORE.read_text())["steps"][1]["state"] == "failed" and not s.settings_in()
+    assert api("PUT", "answers/restore", {"target": "usb", "disk": "usb-SanDisk_Extreme_4C53", "key": KEY_FILE})[0] == 202
 
 
 def damaged_target(s, api, tmp_path, days: list[str], unreadable: list[str], checks: dict[str, str]) -> Path:
