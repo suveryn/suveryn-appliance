@@ -676,7 +676,7 @@ def test_find_names_the_backups_it_cant_read_in_the_keys_own_folder(appliance, t
     word, and a restore took the older one. ``find`` now names it under ``damaged``, so the web setup can say
     so; one age can't read in another appliance's folder isn't named (it isn't this key's, as far as is known)."""
     import time
-    env, var = appliance["env"], appliance["var"]
+    env = appliance["env"]
     assert tool(env, "run").returncode == 0
     time.sleep(1.1)  # a newer backup, by the second
     assert tool(env, "run").returncode == 0

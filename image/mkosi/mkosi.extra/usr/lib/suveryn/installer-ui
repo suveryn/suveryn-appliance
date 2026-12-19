@@ -18,7 +18,6 @@ SUVERYN_INSTALLER_ALLOW_NO_GPU=1 lets a machine without an NVIDIA card continue 
 import curses
 import importlib.machinery
 import importlib.util
-import ipaddress
 import json
 import os
 import re

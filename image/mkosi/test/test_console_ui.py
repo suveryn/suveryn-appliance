@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("pyte")
-from test_installer_ui import Console as Terminal, DOWN, ENTER, ESC, TAB, BACKSPACE  # noqa: E402
+from test_installer_ui import Console as Terminal, ENTER, ESC, TAB, BACKSPACE  # noqa: E402
 
 LIB = Path(__file__).resolve().parent.parent / "mkosi.extra" / "usr" / "lib" / "suveryn"
 CONSOLE = LIB / "console-ui"
