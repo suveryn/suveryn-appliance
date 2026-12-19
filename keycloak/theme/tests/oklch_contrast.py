@@ -4,8 +4,7 @@ Relative luminance is taken as L³, where L is the colour's OKLCH (OKLab) lightn
 is WCAG's (Y1 + 0.05) / (Y2 + 0.05). This reproduces the audit's white-on-accent figure (2.88:1
 with L = 0.68). Thresholds are WCAG AA: 4.5:1 for text, 3:1 for large text and UI components.
 
-Also converts OKLCH back to sRGB, to darken a colour by lowering L while keeping its chroma and hue
-(how the Design System derived teal-ink from teal).
+Also converts OKLCH back to sRGB (``to_hex``), to read a colour written as ``oklch(…)``.
 """
 
 import math
@@ -60,11 +59,6 @@ def oklab(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
             0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_)
 
 
-def oklch(color: str, over: str = "#FFFFFF") -> tuple[float, float, float]:
-    L, a, b = oklab(parse(color, over))
-    return L, math.hypot(a, b), math.degrees(math.atan2(b, a)) % 360
-
-
 def ratio(fg: str, bg: str, page: str = "#FFFFFF", vars: dict[str, str] | None = None) -> float:
     """Contrast of text ``fg`` on ``bg`` (both may be translucent; bg sits on ``page``)."""
     bg_rgb = parse(bg, page, vars)
@@ -85,35 +79,3 @@ def to_hex(L: float, C: float, h: float) -> str | None:
     if any(c < -1e-4 or c > 1 + 1e-4 for c in rgb):
         return None
     return "#" + "".join(f"{round(min(1, max(0, _gamma(c))) * 255):02X}" for c in rgb)
-
-
-def in_gamut(L: float, C: float, h: float) -> str:
-    """The sRGB colour with lightness L and hue h, keeping as much of chroma C as sRGB can show."""
-    if (hexed := to_hex(L, C, h)) is not None:
-        return hexed
-    lo, hi = 0.0, C
-    for _ in range(30):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if to_hex(L, mid, h) is not None else (lo, mid)
-    return to_hex(L, lo, h)
-
-
-def darken_to(color: str, bg: str, target: float = 4.5) -> str:
-    """The lightest colour with ``color``'s hue (and as much of its chroma as fits) reaching ``target`` on ``bg``."""
-    L, C, h = oklch(color)
-    while L > 0:
-        hexed = in_gamut(L, C, h)
-        if ratio(hexed, bg) >= target:
-            return hexed
-        L -= 0.001
-    raise ValueError("no such colour")
-
-
-def alpha_for(ink: str, bg: str, target: float = 4.5) -> float:
-    """The smallest opacity of ``ink`` (an rgb triple as "r, g, b") that reaches ``target`` on ``bg``."""
-    a = 0.0
-    while a <= 1:
-        if ratio(f"rgba({ink}, {a:.2f})", bg) >= target:
-            return round(a, 2)
-        a += 0.01
-    raise ValueError("unreachable")
