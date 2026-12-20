@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/suveryn/suveryn-core.git",
-  "commit": "334d76c2789368e2f6715b69e5f7b3e5072a05ae",
+  "commit": "588750b42b54836ec1b3ffd97c7ee1f20921a6eb",
   "path": "packages/api-gateway/keycloak/suveryn-realm.json",
   "sha256": "e0d9842ebc707722d7805111a62434c56a7ea086caaf1e3e78e726adf98d9163",
   "limits": {
