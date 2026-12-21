@@ -105,6 +105,8 @@ IMAGE_HF_HOME = OPT / "hf"  # the read-only system's: the embedding and Docling 
 CUDA_LIBS = OPT / "lib" / "cuda"  # the read-only system's: the CUDA libraries llama-server links against
 UV = OPT / "bin" / "uv"
 UNITS = ["suveryn-llm", "keycloak", "suveryn-gateway"]
+# Loads a model again after its process crashed, every 30 s (suveryn-llm-reload, suveryn-tracker#97).
+RELOAD = ["suveryn-llm-reload.service", "suveryn-llm-reload.timer"]
 # The network mode's units: the outgoing rules, then the resolver that fills the approved sets. Appliance only.
 EGRESS_UNITS = ["suveryn-egress", "suveryn-dns"]
 NETWORK_MODE_TOOL = OPT / "bin" / "suveryn-network-mode"
@@ -1426,7 +1428,8 @@ def configure(db_url: str, oidc: dict[str, str], reader: dict[str, str], llms: l
         install_service_units()
         if systemd_running():
             run("systemctl", "enable", *UNITS)
-    note(f"/etc/suveryn: gateway.env, keycloak.env, gateway-oidc.env (0600), llama-presets.ini; units: {', '.join(UNITS)}")
+            run("systemctl", "enable", "--now", "suveryn-llm-reload.timer")  # started, not only at the next boot
+    note(f"/etc/suveryn: gateway.env, keycloak.env, gateway-oidc.env (0600), llama-presets.ini; units: {', '.join(UNITS)}, suveryn-llm-reload.timer")
 
 
 def install_service_units() -> None:
@@ -1437,6 +1440,11 @@ def install_service_units() -> None:
         return
     for unit in UNITS:
         shutil.copy2(HERE / "systemd" / f"{unit}.service", f"/etc/systemd/system/{unit}.service")
+    (OPT / "bin").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(HERE / "suveryn-llm-reload", OPT / "bin" / "suveryn-llm-reload")
+    os.chmod(OPT / "bin" / "suveryn-llm-reload", 0o755)
+    for unit in RELOAD:
+        shutil.copy2(HERE / "systemd" / unit, f"/etc/systemd/system/{unit}")
     if systemd_running():
         run("systemctl", "daemon-reload")
 

@@ -1,0 +1,12 @@
+# Every 30 s while the appliance runs: a model whose process crashed is loaded again before the next question
+# needs it (provision/suveryn-llm-reload, suveryn-tracker#97).
+[Unit]
+Description=sūveryn model reload after a crash, every 30 s
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=30s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
