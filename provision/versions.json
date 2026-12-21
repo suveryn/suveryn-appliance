@@ -17,7 +17,7 @@
   },
   "suveryn_core": {
     "repo": "https://github.com/suveryn/suveryn-core",
-    "commit": "588750b42b54836ec1b3ffd97c7ee1f20921a6eb"
+    "commit": "6decb5317456486108a6e6cef76b9e8893364259"
   },
   "node": {
     "version": "22.24.0",
