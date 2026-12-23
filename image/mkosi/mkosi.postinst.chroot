@@ -49,6 +49,9 @@ if [ -e /usr/lib/sysusers.d/suveryn.conf ]; then
   ln -sf /opt/suveryn/network-mode/suveryn-network-mode /opt/suveryn/bin/suveryn-network-mode
   # Enabled now (/etc can't change later); each starts once first boot has written its settings.
   systemctl enable suveryn-llm.service keycloak.service suveryn-gateway.service
+  # A model whose process crashed is loaded again within 30 s (provision/suveryn-llm-reload, #97).
+  install -m 0755 "$app"/provision/suveryn-llm-reload /opt/suveryn/bin/suveryn-llm-reload
+  systemctl enable suveryn-llm-reload.timer
   # The network mode's outgoing rules and resolver, once first boot has set the mode.
   systemctl enable suveryn-egress.service suveryn-dns.service
   # Backups (#33): nightly, once the web setup has saved where to, and the administrator's key test and requests

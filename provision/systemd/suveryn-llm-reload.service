@@ -1,0 +1,21 @@
+# Loads a model again after its process crashed (provision/suveryn-llm-reload, suveryn-tracker#97). Started every
+# 30 s by suveryn-llm-reload.timer; it only asks the model server on 127.0.0.1:8080.
+[Unit]
+Description=sūveryn model reload after a crash
+After=suveryn-llm.service
+ConditionPathExists=/etc/suveryn/llama-presets.ini
+
+[Service]
+Type=oneshot
+User=suveryn-llm
+Group=suveryn-llm
+ExecStart=/usr/bin/python3 -I /opt/suveryn/bin/suveryn-llm-reload
+# It counts the loads that failed in a row here, and stops trying after three (until a model has run).
+RuntimeDirectory=suveryn-llm-reload
+RuntimeDirectoryPreserve=yes
+# It waits for the load to end: a cold start after a reboot takes minutes.
+TimeoutStartSec=20min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

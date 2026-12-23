@@ -1,0 +1,104 @@
+#!/usr/bin/python3
+"""Load a model again after its process crashed (suveryn-tracker#97).
+
+llama-server's router starts a model when a question needs one, and starts none of its own when a model's
+process dies: the next question then waits for the model to load, up to minutes after a reboot. Every 30 s
+suveryn-llm-reload.timer runs this, and it asks the router what it holds (GET /models). A model the router
+marks as failed (unloaded, with a non-zero exit code) is loaded again (POST /models/load), but only while no
+model is loaded, loading or asleep, so a model somebody switched to since is never pushed out. A model
+unloaded when the router swaps models normally stops with 0 and is left alone (one that doesn't stop within
+the router's stop timeout is killed, and counts as failed). One model at a time, the one the presets load at
+startup first: the appliance holds one (--models-max 1).
+
+It waits for the load to end and says how it ended. After three loads in a row that failed it stops trying,
+says so, and leaves the next question to try, as before; it tries again once a model has run.
+
+    suveryn-llm-reload [--url http://127.0.0.1:8080] [--state DIR]
+
+No model server answering: nothing to do (systemd restarts the server itself, Restart=on-failure).
+"""
+
+import argparse
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+RUNNING = {"loaded", "loading", "sleeping"}
+ATTEMPTS = 3            # loads in a row that failed, before it stops trying
+LOAD_TIMEOUT = 15 * 60  # seconds a load may take (a cold start of a large model, after a reboot)
+
+
+def to_reload(models: list[dict]) -> str | None:
+    """The model to load again: a failed one, when none is running; the one loaded at startup first."""
+    if any((m.get("status") or {}).get("value") in RUNNING for m in models):
+        return None
+    failed = [m for m in models if (m.get("status") or {}).get("value") == "unloaded" and m["status"].get("failed")]
+    failed.sort(key=lambda m: not re.search(r"^load-on-startup\s*=\s*true\s*$", m["status"].get("preset") or "", re.M))
+    return failed[0]["id"] if failed else None
+
+
+def models(url: str) -> list[dict]:
+    with urllib.request.urlopen(f"{url}/models", timeout=10) as r:
+        return json.load(r)["data"]
+
+
+def status(url: str, name: str) -> dict:
+    return next((m.get("status") or {} for m in models(url) if m["id"] == name), {})
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--url", default="http://127.0.0.1:8080")
+    ap.add_argument("--state", default="/run/suveryn-llm-reload", help="where the failed loads in a row are counted")
+    ap.add_argument("--poll", type=float, default=2.0, help=argparse.SUPPRESS)
+    args = ap.parse_args()
+    url, count = args.url.rstrip("/"), Path(args.state) / "failed-loads"
+    try:
+        listed = models(url)
+    except (OSError, ValueError, KeyError):
+        return 0
+    if any((m.get("status") or {}).get("value") in RUNNING for m in listed):
+        count.unlink(missing_ok=True)  # a model runs: the count starts again
+        return 0
+    name = to_reload(listed)
+    if not name:
+        return 0
+    failures = int(count.read_text()) if count.exists() else 0
+    if failures >= ATTEMPTS:
+        return 0  # said when it stopped; the next question tries
+    print(f"{name}: its process stopped with an error; loading it again")
+    try:
+        req = urllib.request.Request(f"{url}/models/load", data=json.dumps({"model": name}).encode(),
+                                     headers={"content-type": "application/json"}, method="POST")
+        urllib.request.urlopen(req, timeout=30).close()
+        start = time.monotonic()
+        while time.monotonic() - start < LOAD_TIMEOUT:
+            time.sleep(args.poll)
+            s = status(url, name)
+            if s.get("value") in ("loaded", "sleeping"):
+                count.unlink(missing_ok=True)
+                print(f"{name}: loaded again in {time.monotonic() - start:.0f} s")
+                return 0
+            if s.get("value") == "unloaded":
+                break
+    except urllib.error.HTTPError as e:
+        print(f"{name}: the model server refused the load (HTTP {e.code})", file=sys.stderr)
+    except (OSError, ValueError, KeyError) as e:
+        print(f"{name}: the model server didn't answer ({type(e).__name__})", file=sys.stderr)
+    failures += 1
+    count.parent.mkdir(parents=True, exist_ok=True)
+    count.write_text(str(failures))
+    if failures >= ATTEMPTS:
+        print(f"{name}: not loaded again after {failures} attempts in a row; no more tries until a model has run "
+              "(the next question tries to load it)", file=sys.stderr)
+    else:
+        print(f"{name}: not loaded again (attempt {failures} of {ATTEMPTS})", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
