@@ -26,7 +26,7 @@ BUILTIN = TOOL.parent / "builtin-destinations"
 def env(tmp_path):
     return {**os.environ, "SUVERYN_NETWORK_MODE_FILE": str(tmp_path / "etc" / "suveryn" / "network-mode.env"),
             "SUVERYN_APPROVED_FILE": str(tmp_path / "etc" / "suveryn" / "approved-destinations"),
-            "SUVERYN_NETWORK_MODE_TEST": "1"}
+            "SUVERYN_NETWORK_MODE_TEST": "on"}
 
 
 def run(env, *args):

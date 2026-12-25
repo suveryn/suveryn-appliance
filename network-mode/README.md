@@ -155,10 +155,10 @@ python3 -m pytest network-mode/tests
 need their own network namespace with nftables in it. A VM or a privileged container allows that; an
 unprivileged container, such as the RunPod pod, doesn't. `conftest.py` checks once whether this
 machine allows it and otherwise **skips** those 10 tests with the reason (`pytest -rs` shows it). On
-a machine that is meant to run them, set `SUVERYN_REQUIRE_EGRESS_TESTS=1`: a missing requirement
+a machine that is meant to run them, set `SUVERYN_REQUIRE_EGRESS_TESTS=on`: a missing requirement
 then **fails** them instead, so a skip can't hide a problem.
 
 ```bash
 sudo python3 -m pytest -rs network-mode/tests                                  # anywhere
-sudo SUVERYN_REQUIRE_EGRESS_TESTS=1 python3 -m pytest network-mode/tests       # a VM or privileged container
+sudo SUVERYN_REQUIRE_EGRESS_TESTS=on python3 -m pytest network-mode/tests       # a VM or privileged container
 ```

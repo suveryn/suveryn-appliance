@@ -101,7 +101,7 @@ def network(tmp_path_factory):
     env = {**os.environ, "SUVERYN_NETWORK_MODE_FILE": str(tmp / "network-mode.env"),
            "SUVERYN_APPROVED_FILE": str(tmp / "approved"), "SUVERYN_BUILTIN_DESTINATIONS": str(tmp / "builtin"),
            "SUVERYN_DNSMASQ_CONF": str(tmp / "dnsmasq.conf"), "SUVERYN_UPSTREAM_RESOLV": str(public / "upstream.conf"),
-           "SUVERYN_DNS_USER": "nobody", "SUVERYN_DNS_RELOAD": "0",
+           "SUVERYN_DNS_USER": "nobody", "SUVERYN_DNS_RELOAD": "off",
            "SUVERYN_CHECK_TARGETS": "outside.test:443 203.0.113.20:80", "SUVERYN_CHECK_TIMEOUT": "1"}
     state = {"env": env, "tmp": tmp, "resolver": None}
     time.sleep(0.5)

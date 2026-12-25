@@ -91,6 +91,21 @@ HEADER = ("# The installation's network mode, written by suveryn-network-mode. R
 DOMAIN = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 
 
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_DNS_RELOAD", "SUVERYN_NETWORK_MODE_TEST")
+
+
 class Usage(Exception):
     pass
 
@@ -241,7 +256,7 @@ def apply() -> str:
     write_atomic(DNSMASQ_CONF, dnsmasq_conf(mode, outbound, builtin + own))
     ruleset = nft_ruleset(mode, outbound)
     subprocess.run(["nft", "-f", "-"], input=ruleset, text=True, check=True)
-    if ENV("SUVERYN_DNS_RELOAD", "1") == "1" and shutil.which("systemctl"):
+    if switch("SUVERYN_DNS_RELOAD", True) and shutil.which("systemctl"):
         # The resolver rereads its configuration only on a restart; the unit may not exist yet in a build.
         subprocess.run(["systemctl", "try-restart", "suveryn-dns.service"], check=False)
     return note
@@ -321,11 +336,13 @@ def check() -> dict:
 
 # ---------------------------------------------------------------------------- command line
 def need_root(what: str) -> None:
-    if os.geteuid() != 0 and not ENV("SUVERYN_NETWORK_MODE_TEST"):
+    if os.geteuid() != 0 and not switch("SUVERYN_NETWORK_MODE_TEST"):
         raise Usage(f"{what} needs root")
 
 
 def main(argv: list[str]) -> int:
+    for name in SWITCHES:
+        switch(name)
     try:
         return run(argv)
     except Usage as e:

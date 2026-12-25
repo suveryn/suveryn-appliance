@@ -55,9 +55,26 @@ NUDGE_EVERY_S = 3500  # once an hour, with a little room for the gateway's own h
 SET_MAX_MS = 366 * 24 * 3600 * 1000
 
 
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_CLOCK_TEST", "SUVERYN_CLOCK_TEST_SYNCED")
+
+
 # What is refused is a code of suveryn-core's registry of messages (its `clock` area; core's
 # docs/design/messages.md), never a word of this helper's own: the answer carries `failure`, {kind, code,
 # params}, which the gateway passes on and the page words (suveryn-tracker#154).
+
+
 def _messages():
     path = Path(__file__).resolve().parent.parent / "messages" / "suveryn-messages"
     loader = importlib.machinery.SourceFileLoader("suveryn_messages", str(path))
@@ -85,8 +102,8 @@ def say(text: str) -> None:
 
 def synced() -> bool:
     """Whether a time server keeps the clock now."""
-    if ENV("SUVERYN_CLOCK_TEST") == "1":
-        return ENV("SUVERYN_CLOCK_TEST_SYNCED") == "1"
+    if switch("SUVERYN_CLOCK_TEST"):
+        return switch("SUVERYN_CLOCK_TEST_SYNCED")
     try:
         r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
@@ -100,7 +117,7 @@ class Timeval(ctypes.Structure):
 
 def slew(by_ms: int) -> None:
     """Move the clock by ``by_ms`` gradually (adjtime): it replaces any slew still under way."""
-    if ENV("SUVERYN_CLOCK_TEST") == "1":
+    if switch("SUVERYN_CLOCK_TEST"):
         (STATE / "test-slewed").write_text(f"{by_ms}\n")
         return
     sec, ms = divmod(abs(by_ms), 1000)
@@ -113,7 +130,7 @@ def slew(by_ms: int) -> None:
 
 def set_to(by_ms: int) -> None:
     """Move the clock by ``by_ms`` at once."""
-    if ENV("SUVERYN_CLOCK_TEST") == "1":
+    if switch("SUVERYN_CLOCK_TEST"):
         (STATE / "test-set").write_text(f"{by_ms}\n")
         return
     try:
@@ -126,7 +143,7 @@ def to_hardware_clock() -> bool:
     """The system's time into the hardware clock, so a restart keeps it (``util-linux-extra``'s hwclock). Without the
     adjustment file: /etc may be read-only. False where that didn't work (no hardware clock, or no hwclock): the
     correction holds until the next restart, and the answer says so rather than the tool stopping."""
-    if ENV("SUVERYN_CLOCK_TEST") == "1":
+    if switch("SUVERYN_CLOCK_TEST"):
         return True
     try:
         return subprocess.run(["hwclock", "--systohc", "--utc", "--noadjfile"], capture_output=True, timeout=30).returncode == 0
@@ -202,6 +219,8 @@ def cmd_request(_a) -> int:
 
 
 def main() -> int:
+    for name in SWITCHES:
+        switch(name)
     ap = argparse.ArgumentParser(prog="suveryn-clock", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("request", help=f"the gateway's request left in {REQUESTS}")

@@ -276,10 +276,25 @@ def write_env(path: Path, values: dict[str, str], owner: str, mode: int = 0o600,
     os.replace(tmp, path)
 
 
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_IMAGE_BUILD",)
+
+
 def for_image() -> bool:
     """Building for the appliance image: no GPU of the target in sight (the build VM has none, and a host
-    pre-building llama.cpp for the image has its own). SUVERYN_IMAGE_BUILD=1 says so explicitly."""
-    return os.environ.get("SUVERYN_IMAGE_BUILD") == "1" or not gpu_names()
+    pre-building llama.cpp for the image has its own). SUVERYN_IMAGE_BUILD=on says so explicitly."""
+    return switch("SUVERYN_IMAGE_BUILD") or not gpu_names()
 
 
 def read_only_system() -> bool:
@@ -2225,6 +2240,8 @@ def first_boot_config(path: Path) -> dict[str, str]:
 
 
 def main() -> None:
+    for name in SWITCHES:
+        switch(name)
     ap = argparse.ArgumentParser(prog="suveryn-provision", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
 
@@ -2300,7 +2317,7 @@ def main() -> None:
         image()
         return
     if a.command == "prebuild":
-        os.environ["SUVERYN_IMAGE_BUILD"] = "1"
+        os.environ["SUVERYN_IMAGE_BUILD"] = "on"
         users()
         build_host_packages()
         if a.read_only_image:

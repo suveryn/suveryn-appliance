@@ -45,7 +45,7 @@ GOOD_PASSWORD = "lantern orchard ribbon 42"
 
 def load(tmp: Path, **env):
     """A fresh copy of the tool whose folders are all under tmp."""
-    defaults = {"SUVERYN_SETUP_TEST": "1", "SUVERYN_SETUP_DIR": tmp / "setup", "SUVERYN_ETC": tmp / "etc",
+    defaults = {"SUVERYN_SETUP_TEST": "on", "SUVERYN_SETUP_DIR": tmp / "setup", "SUVERYN_ETC": tmp / "etc",
                 "SUVERYN_VAR": tmp / "var", "SUVERYN_NGINX": tmp / "nginx", "SUVERYN_LOGS": tmp / "log",
                 "SUVERYN_SETUP_WORK": tmp / "run", "SUVERYN_SETUP_SEEN_DONE_WAIT": "5", "SUVERYN_SETUP_RESTORE_SEEN_WAIT": "0",
                 "SUVERYN_SETUP_SHARE_TIMEOUT": "0.5", "SUVERYN_PORTAL_KEYS": tmp / "portal-keys",

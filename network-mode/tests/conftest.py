@@ -6,7 +6,7 @@ root, the tools, and a kernel or container that allows network namespaces and nf
 unprivileged container (such as a RunPod pod) doesn't, so there they are skipped, with the reason.
 
 On a machine meant to run them (a VM, a privileged container, CI), set
-SUVERYN_REQUIRE_EGRESS_TESTS=1: then a missing requirement fails them instead of skipping them, so a
+SUVERYN_REQUIRE_EGRESS_TESTS=on: then a missing requirement fails them instead of skipping them, so a
 skip can't hide a real problem.
 """
 
@@ -56,11 +56,20 @@ def namespace_problem(tools: tuple[str, ...]) -> str | None:
     return None
 
 
+def switch(variable: str) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: off. Any other word is an error
+    (the handbook's one convention for switches)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word not in ("", "on", "off"):
+        raise ValueError(f"{variable} is a switch: 'on' or 'off'")
+    return word == "on"
+
+
 def require_namespaces(*tools: str) -> None:
-    """Skip (or, with SUVERYN_REQUIRE_EGRESS_TESTS=1, fail) when this machine can't run namespace tests."""
+    """Skip (or, with SUVERYN_REQUIRE_EGRESS_TESTS=on, fail) when this machine can't run namespace tests."""
     problem = namespace_problem(tuple(sorted(tools)))
     if problem is None:
         return
-    if os.environ.get("SUVERYN_REQUIRE_EGRESS_TESTS") == "1":
-        pytest.fail(f"SUVERYN_REQUIRE_EGRESS_TESTS=1, but {problem}", pytrace=False)
+    if switch("SUVERYN_REQUIRE_EGRESS_TESTS"):
+        pytest.fail(f"SUVERYN_REQUIRE_EGRESS_TESTS=on, but {problem}", pytrace=False)
     pytest.skip(f"{problem}; {ELSEWHERE}")

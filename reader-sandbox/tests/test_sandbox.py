@@ -28,6 +28,15 @@ pytestmark = pytest.mark.skipif(sys.platform != "linux" or os.geteuid() != 0 or 
                                 reason="needs Linux and root")
 
 
+def switch(variable: str) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: off. Any other word is an error
+    (the handbook's one convention for switches)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word not in ("", "on", "off"):
+        raise ValueError(f"{variable} is a switch: 'on' or 'off'")
+    return word == "on"
+
+
 @pytest.fixture(scope="module")
 def reader():
     subprocess.run(["/usr/bin/python3", "-c", "import seccomp"], check=True)  # python3-seccomp, for the system Python
@@ -105,7 +114,7 @@ def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothi
     have = shutil.which("soffice") and (fixtures / "linked.doc").exists() and \
         subprocess.run(["/usr/bin/python3", "-c", "import olefile"], capture_output=True).returncode == 0
     if not have:
-        if os.environ.get("SUVERYN_REQUIRE_LIBREOFFICE"):
+        if switch("SUVERYN_REQUIRE_LIBREOFFICE"):
             pytest.fail(f"needs LibreOffice, python3-olefile and suveryn-core's fixtures ({fixtures})")
         pytest.skip("needs LibreOffice, python3-olefile and a suveryn-core checkout (SUVERYN_CORE)")
     assert b"http://127.0.0.1:8765/linked.png" in (fixtures / "linked.doc").read_bytes()  # what the test is about

@@ -10,7 +10,17 @@ import os
 
 import pytest
 
-REQUIRED = bool(os.environ.get("SUVERYN_REQUIRE_KEYCLOAK"))
+
+def switch(variable: str) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: off. Any other word is an error
+    (the handbook's one convention for switches)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word not in ("", "on", "off"):
+        raise ValueError(f"{variable} is a switch: 'on' or 'off'")
+    return word == "on"
+
+
+REQUIRED = switch("SUVERYN_REQUIRE_KEYCLOAK")
 
 
 def _reason(report) -> str:
@@ -24,7 +34,7 @@ def pytest_runtest_makereport(item, call):
     report = outcome.get_result()
     if REQUIRED and report.skipped and not hasattr(report, "wasxfail"):
         report.outcome = "failed"
-        report.longrepr = f"SUVERYN_REQUIRE_KEYCLOAK is set, so this may not skip. {_reason(report)}"
+        report.longrepr = f"SUVERYN_REQUIRE_KEYCLOAK is on, so this may not skip. {_reason(report)}"
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -33,4 +43,4 @@ def pytest_make_collect_report(collector):
     report = outcome.get_result()
     if REQUIRED and report.skipped:
         report.outcome = "failed"
-        report.longrepr = f"SUVERYN_REQUIRE_KEYCLOAK is set, so this may not skip. {_reason(report)}"
+        report.longrepr = f"SUVERYN_REQUIRE_KEYCLOAK is on, so this may not skip. {_reason(report)}"

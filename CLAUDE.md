@@ -27,6 +27,7 @@ The handbook's [design principles](https://github.com/suveryn/suveryn-handbook/b
 - **A unit, a service or a script says how it comes back** after a restart, a reboot or a full disk (`Restart=`, ordering, what Status shows), and its folder's tests restart it.
 - **The accessibility principle covers the appliance's screens too**: the web setup, the sign-in and account pages, the console installer.
 - **Copy** (Keycloak theme, installer, setup) follows the brand's [Wording and spelling](https://github.com/suveryn/suveryn-brand/blob/main/guidelines/brand-guidelines.md#wording-and-spelling); the brand's tokens and type scale come through the same pinning as core's chat UI, and a pixel literal fails a test. Each language has its own messages file, the console installer's too (`installer-text/<lang>.json`). What a service or the console says when something is refused or fails is a code of suveryn-core's registry, never a word of its own ([`messages`](messages/README.md)).
+- **A switch is `on` or `off`**, in every environment variable a tool or a test reads as one (`switch()` in each tool: any case; not set: its default; any other word stops the tool and names the variable). One convention, as in core ([handbook decision](https://github.com/suveryn/suveryn-handbook/blob/main/decisions/2026-12-25-one-convention.md)).
 
 ## Verify
 

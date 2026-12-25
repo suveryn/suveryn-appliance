@@ -29,9 +29,18 @@ LOOK = """() => { const s = (q, pseudo) => getComputedStyle(document.querySelect
 RESTING = {"box": False, "field": False, "edge": False, "button": False}
 
 
+def switch(variable: str) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: off. Any other word is an error
+    (the handbook's one convention for switches)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word not in ("", "on", "off"):
+        raise ValueError(f"{variable} is a switch: 'on' or 'off'")
+    return word == "on"
+
+
 @pytest.fixture(scope="module")
 def page():
-    required = bool(os.environ.get("SUVERYN_REQUIRE_BROWSER"))
+    required = switch("SUVERYN_REQUIRE_BROWSER")
     try:
         from playwright import sync_api
     except ImportError:

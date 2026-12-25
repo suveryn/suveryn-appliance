@@ -12,7 +12,7 @@ answers, shows progress and the recovery key, and restarts. Keys: arrows select,
 field, Space ticks, Enter continues, Esc goes back, F1 shows help, Ctrl+L redraws.
 
 For tests, SUVERYN_INSTALLER_FAKE names a JSON file that stands in for the machine (fake_system below);
-SUVERYN_INSTALLER_ALLOW_NO_GPU=1 lets a machine without an NVIDIA card continue (the test system).
+SUVERYN_INSTALLER_ALLOW_NO_GPU=on lets a machine without an NVIDIA card continue (the test system).
 """
 
 import curses
@@ -37,6 +37,21 @@ RECOMMENDED_MEMORY_GB = 64
 APPLIANCE = Path(os.environ.get("SUVERYN_APPLIANCE", "/opt/suveryn/appliance"))
 CORE_MODELS = Path(os.environ.get("SUVERYN_CORE_MODELS", "/opt/suveryn/core/models/manifest.json"))
 DHCP_WAIT = 30
+
+
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_INSTALLER_ALLOW_NO_GPU",)
 
 
 def load(name: str):
@@ -733,7 +748,7 @@ class Hardware(Screen):
     def problems(self) -> tuple[list, list]:
         """(blocking, warnings) as lines for the hardware check."""
         hw, block, warn = self.hw, [], []
-        if not hw["gpu"] and os.environ.get("SUVERYN_INSTALLER_ALLOW_NO_GPU") != "1":
+        if not hw["gpu"] and not switch("SUVERYN_INSTALLER_ALLOW_NO_GPU"):
             block.append(t("c2_block_gpu"))
         elif hw["gpu"] and not self.gpu_ok[0]:
             g = hw["gpu"]
@@ -1485,6 +1500,8 @@ class App:
 
 
 def main() -> int:
+    for name in SWITCHES:
+        switch(name)
     os.environ.setdefault("ESCDELAY", "50")
     fake = os.environ.get("SUVERYN_INSTALLER_FAKE")
     system = FakeSystem(fake) if fake else RealSystem()

@@ -39,4 +39,4 @@ The unit keeps two capabilities: setting the clock, and reading and deleting the
 python3 -m pytest clock/tests
 ```
 
-They run the tool against a test folder (`SUVERYN_CLOCK_TEST=1`), never this machine's clock.
+They run the tool against a test folder (`SUVERYN_CLOCK_TEST=on`), never this machine's clock.
