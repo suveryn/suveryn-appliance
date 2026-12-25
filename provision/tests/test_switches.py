@@ -2,6 +2,7 @@
 test reads as a switch is ``on`` or ``off``. The tools are standalone scripts, so each carries the same few lines;
 this test keeps the copies the same and tries one set of cases on every copy."""
 
+import os
 import re
 import subprocess
 import sys
@@ -60,9 +61,16 @@ def test_a_tool_lists_every_switch_it_reads_and_reads_them_all_before_any_work(p
     assert "    for name in SWITCHES:\n        switch(name)\n" in main[:main.index("\n\n\n") if "\n\n\n" in main else len(main)]
 
 
+CORE_MESSAGES = Path(os.environ.get("SUVERYN_CORE", REPO.parent / "suveryn-core")) / "packages" / "harness" / "src" / "suveryn_harness" / "messages.py"
+
+
 @pytest.mark.parametrize("path", [p for p in TOOLS if "installer-ui" not in p])
 def test_a_wrong_word_stops_a_tool_before_it_does_anything(path, tmp_path):
+    # the web setup says suveryn-core's messages and won't start without them (as its own tests say): it needs a
+    # suveryn-core checkout, which CI has (SUVERYN_CORE); the other tools start without one
+    if path == "setup/suveryn-setup" and not CORE_MESSAGES.exists():
+        pytest.skip(f"no suveryn-core checkout at {CORE_MESSAGES.parents[4]} (set SUVERYN_CORE): the web setup says core's messages")
     name = READ.findall((REPO / path).read_text(encoding="utf-8"))[0]
-    r = subprocess.run([sys.executable, "-I", str(REPO / path), "--help"], env={"PATH": "/usr/bin:/bin", name: "1", "HOME": str(tmp_path)},
-                       capture_output=True, text=True)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "SUVERYN_CORE_MESSAGES": str(CORE_MESSAGES), name: "1"}
+    r = subprocess.run([sys.executable, "-I", str(REPO / path), "--help"], env=env, capture_output=True, text=True)
     assert r.returncode != 0 and f"{name} is a switch: 'on' or 'off'" in r.stderr
