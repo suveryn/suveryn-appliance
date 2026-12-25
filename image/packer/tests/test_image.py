@@ -74,7 +74,7 @@ def test_first_boot_settings_are_the_known_ones_only(tmp_path):
                    "SITE=on-premise\nMODELS_FROM=/media/suveryn-models\n")
     assert p.first_boot_config(cfg)["NETWORK_MODE"] == "connected"
     assert p.first_boot_config(cfg)["OUTBOUND"] == "approved"
-    cfg.write_text("PUBLIC_URL=https://x.example\nSUVERYN_EXTRACT_UNSANDBOXED=1\n")
+    cfg.write_text("PUBLIC_URL=https://x.example\nSUVERYN_EXTRACT_UNSANDBOXED=on\n")
     with pytest.raises(SystemExit):
         p.first_boot_config(cfg)  # a typo or a smuggled setting stops the first boot
 

@@ -92,7 +92,7 @@ def test_environment_files_round_trip_and_refuse_injection(tmp_path, monkeypatch
     assert p.read_env(path) == {"SUVERYN_DATABASE_URL": "postgresql://suveryn:pw@127.0.0.1:5432/suveryn"}
     assert path.stat().st_mode & 0o777 == 0o600
     with pytest.raises(SystemExit):
-        p.write_env(path, {"A": "x\nSUVERYN_EXTRACT_UNSANDBOXED=1"}, "suveryn")  # a value can't add a line
+        p.write_env(path, {"A": "x\nSUVERYN_EXTRACT_UNSANDBOXED=on"}, "suveryn")  # a value can't add a line
     assert "SUVERYN_EXTRACT_UNSANDBOXED" not in path.read_text()
 
 

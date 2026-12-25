@@ -16,7 +16,7 @@ ConditionPathExists=/etc/suveryn/network-mode.env
 Type=oneshot
 RemainAfterExit=yes
 # The resolver is started after this unit (suveryn-dns.service), so it needs no restart here.
-Environment=SUVERYN_DNS_RELOAD=0
+Environment=SUVERYN_DNS_RELOAD=off
 ExecStart=/opt/suveryn/bin/suveryn-network-mode apply
 
 [Install]

@@ -20,7 +20,7 @@ SKIPS = {
 def run(folder: Path, required: bool) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if k != "SUVERYN_REQUIRE_KEYCLOAK"}
     if required:
-        env["SUVERYN_REQUIRE_KEYCLOAK"] = "1"
+        env["SUVERYN_REQUIRE_KEYCLOAK"] = "on"
     return subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(folder), str(folder)],
                           env=env, capture_output=True, text=True, cwd=folder)
 
@@ -33,7 +33,7 @@ def test_a_skip_fails_only_where_it_is_required(tmp_path, name):
     assert relaxed.returncode in (0, 5) and "1 skipped" in relaxed.stdout, relaxed.stdout  # 5: pytest ran no test at all
     required = run(tmp_path, required=True)
     assert required.returncode != 0 and "skipped" not in required.stdout.splitlines()[-1], required.stdout
-    assert "SUVERYN_REQUIRE_KEYCLOAK is set" in required.stdout
+    assert "SUVERYN_REQUIRE_KEYCLOAK is on" in required.stdout
 
 
 def test_a_test_that_passes_or_is_expected_to_fail_is_left_alone(tmp_path):

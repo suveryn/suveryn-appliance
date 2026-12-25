@@ -297,7 +297,7 @@ def test_c2_a_card_whose_driver_didnt_load_is_not_checked_for_memory(console):
 def test_c2_a_machine_without_gpu_continues_when_allowed(console):
     m = copy.deepcopy(MACHINE)
     m["hardware"]["gpu"] = None
-    c = console(m, env={"SUVERYN_INSTALLER_ALLOW_NO_GPU": "1"})
+    c = console(m, env={"SUVERYN_INSTALLER_ALLOW_NO_GPU": "on"})
     to_disks(c)
     c.press(ENTER)
     c.wait("Language models")

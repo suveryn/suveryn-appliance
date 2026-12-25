@@ -114,6 +114,21 @@ COMMON_PASSWORDS = {
 }
 
 
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_SETUP_TEST",)
+
+
 def load(name: str, path: Path):
     loader = importlib.machinery.SourceFileLoader(name, str(path))
     spec = importlib.util.spec_from_loader(name, loader)
@@ -818,7 +833,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve() -> None:
-    if os.geteuid() == 0 and not ENV("SUVERYN_SETUP_TEST"):
+    if os.geteuid() == 0 and not switch("SUVERYN_SETUP_TEST"):
         raise SystemExit("suveryn-setup serve: not as root (suveryn-setup.service runs it as suveryn-setup)")
     ANSWERS.mkdir(mode=0o700, exist_ok=True)
     Handler.app = App()
@@ -845,7 +860,7 @@ def prepare() -> None:
         pw = pwd.getpwnam(USER)
         os.chown(ANSWERS, pw.pw_uid, pw.pw_gid)
     except KeyError:
-        if not ENV("SUVERYN_SETUP_TEST"):
+        if not switch("SUVERYN_SETUP_TEST"):
             raise SystemExit(f"suveryn-setup: no user {USER} (suveryn-provision image creates it)")
     os.chmod(ANSWERS, 0o700)
     facts = gather_facts()
@@ -882,7 +897,7 @@ def nginx_setup_site(host: str) -> None:
         enabled.symlink_to(site)
     if (NGINX / "sites-enabled" / "default").exists():
         remove(NGINX / "sites-enabled" / "default")
-    if not ENV("SUVERYN_SETUP_TEST"):
+    if not switch("SUVERYN_SETUP_TEST"):
         code, out = run("nginx", "-t")
         if code != 0:
             raise SystemExit(f"suveryn-setup: nginx refuses the setup site: {out[-300:]}")
@@ -1294,14 +1309,14 @@ def keep_setup_reachable() -> None:
     if NGINX_SETUP.exists() or NGINX_SETUP_API.exists():
         return
     write_file(NGINX_SETUP_API, setup_api_locations(), 0o644)
-    if not ENV("SUVERYN_SETUP_TEST"):
+    if not switch("SUVERYN_SETUP_TEST"):
         provision_module().start_nginx()
 
 
 def setup_api_gone() -> None:
     remove(NGINX_SETUP)
     remove(NGINX_SETUP_API)
-    if not ENV("SUVERYN_SETUP_TEST"):
+    if not switch("SUVERYN_SETUP_TEST"):
         provision_module().start_nginx()
 
 
@@ -1312,7 +1327,7 @@ def close_after_restore() -> None:
     remove(SETUP_CERT)
     setup_api_gone()
     shutil.rmtree(ANSWERS, ignore_errors=True)
-    if Path("/run/systemd/system").is_dir() and not ENV("SUVERYN_SETUP_TEST"):
+    if Path("/run/systemd/system").is_dir() and not switch("SUVERYN_SETUP_TEST"):
         run("systemctl", "disable", "suveryn-setup.service", "suveryn-setup-provision.path")
         run("systemctl", "stop", "--no-block", "suveryn-setup.service", "suveryn-setup-provision.path")
 
@@ -1347,7 +1362,7 @@ def finish(answers: dict, files: dict) -> None:
         write_file(ETC / "tls" / "server.crt", files["certificate.pem"], 0o644)
         trust_office_ca(files["certificate.pem"])
     remove(NGINX_SETUP)
-    if not ENV("SUVERYN_SETUP_TEST"):
+    if not switch("SUVERYN_SETUP_TEST"):
         provision_module().start_nginx()
         setup_gone_from_nginx()
     summary = {"completed": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -1358,7 +1373,7 @@ def finish(answers: dict, files: dict) -> None:
     write_file(SETUP_COMPLETE, summary["completed"] + "\n", 0o644)
     remove(SETUP_CERT)
     shutil.rmtree(ANSWERS, ignore_errors=True)  # the password and key files with it
-    if Path("/run/systemd/system").is_dir() and not ENV("SUVERYN_SETUP_TEST"):
+    if Path("/run/systemd/system").is_dir() and not switch("SUVERYN_SETUP_TEST"):
         # Disabled where /etc can be written; on the read-only system the units' condition
         # (setup-complete) keeps them from starting again, so stopping them is enough.
         if run("systemctl", "disable", "suveryn-setup.service", "suveryn-setup-provision.path")[0] != 0:
@@ -1406,7 +1421,7 @@ def trust_office_ca(pem: bytes) -> None:
         _, issuer = openssl("x509", "-in", "@c", "-noout", "-issuer", "-nameopt", "RFC2253", files={"c": block.encode()})
         if subject.split("=", 1)[-1].strip() == issuer.split("=", 1)[-1].strip():
             roots.append(block)
-    if not roots or ENV("SUVERYN_SETUP_TEST"):
+    if not roots or switch("SUVERYN_SETUP_TEST"):
         return
     try:
         for i, block in enumerate(roots):
@@ -1428,11 +1443,13 @@ def watch() -> None:
 
 
 def main(argv: list[str]) -> int:
+    for name in SWITCHES:
+        switch(name)
     commands = {"prepare": prepare, "serve": serve, "provision": provision, "watch": watch}
     if len(argv) != 1 or argv[0] not in commands:
         print("usage: suveryn-setup prepare | serve | provision | watch", file=sys.stderr)
         return 2
-    if argv[0] in ("prepare", "provision", "watch") and os.geteuid() != 0 and not ENV("SUVERYN_SETUP_TEST"):
+    if argv[0] in ("prepare", "provision", "watch") and os.geteuid() != 0 and not switch("SUVERYN_SETUP_TEST"):
         print(f"suveryn-setup {argv[0]}: run as root", file=sys.stderr)
         return 2
     return commands[argv[0]]() or 0

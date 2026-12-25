@@ -86,8 +86,8 @@ def appliance(tmp_path):
     target.mkdir()
     config = tmp_path / "backups.json"
     config.write_text(json.dumps({"target": "folder", "path": str(target), "retention_days": 30, "recipient": recipient}))
-    env = {**os.environ, "SUVERYN_BACKUP_TEST": "1", "SUVERYN_BACKUP_ALLOW_FOLDER": "1", "SUVERYN_BACKUP_CONFIG": str(config),
-           "SUVERYN_BACKUP_VAR": str(var), "SUVERYN_BACKUP_STATE": str(var / "backup"), "SUVERYN_BACKUP_NO_SERVICES": "1",
+    env = {**os.environ, "SUVERYN_BACKUP_TEST": "on", "SUVERYN_BACKUP_ALLOW_FOLDER": "on", "SUVERYN_BACKUP_CONFIG": str(config),
+           "SUVERYN_BACKUP_VAR": str(var), "SUVERYN_BACKUP_STATE": str(var / "backup"), "SUVERYN_BACKUP_NO_SERVICES": "on",
            "SUVERYN_BACKUP_DATABASES": f"{gw_db}:{gw_role},{kc_db}:{kc_role}", "SUVERYN_BACKUP_KEYCLOAK_ROLE": kc_role,
            "SUVERYN_BACKUP_PG_USER": "root" if os.geteuid() == 0 and not AS_POSTGRES else "postgres",
            "PGHOST": PG_HOST, "PGPORT": PG_PORT, "PGUSER": "postgres"}
@@ -170,7 +170,7 @@ def test_a_failed_backup_is_recorded_and_deletes_nothing(appliance):
 
 def test_not_set_up_is_said_and_never_a_failure(tmp_path):
     (tmp_path / "backups.json").write_text(json.dumps({"target": "later"}))
-    env = {**os.environ, "SUVERYN_BACKUP_TEST": "1", "SUVERYN_BACKUP_CONFIG": str(tmp_path / "backups.json"),
+    env = {**os.environ, "SUVERYN_BACKUP_TEST": "on", "SUVERYN_BACKUP_CONFIG": str(tmp_path / "backups.json"),
            "SUVERYN_BACKUP_STATE": str(tmp_path / "state")}
     r = tool(env, "run")
     assert r.returncode == 0 and "aren't set up" in r.stdout
@@ -199,7 +199,7 @@ def test_no_backup_target_in_the_settings_is_the_settings_not_a_backup_that_wasn
     key = tmp_path / "key"
     key.write_text("AGE-SECRET-KEY-1" + "Q" * 58 + "\n")
     env = {**os.environ, "SUVERYN_BACKUP_CONFIG": str(tmp_path / "backups.json"), "SUVERYN_BACKUP_STATE": str(tmp_path / "state"),
-           "SUVERYN_BACKUP_TEST": "1"}
+           "SUVERYN_BACKUP_TEST": "on"}
     for args in (("find", "--json", "--identity", key), ("check", "newest", "--on-target", "--json", "--identity", key)):
         r = tool(env, *args)
         assert r.returncode == 1 and json.loads(r.stdout.strip().splitlines()[-1])["failure"]["code"] == "backup.settings_invalid", r.stdout + r.stderr
@@ -460,7 +460,7 @@ def test_the_databases_are_swapped_all_at_once_or_not_at_all(appliance):
     backup = first_backup(appliance)
     psql("INSERT INTO chunks VALUES (3, 'Fictional passage three', '[7,8,9]')", gw_db)
     (var / "etc" / "gateway.env").write_text("changed after the backup\n")
-    r = tool({**env, "SUVERYN_BACKUP_TEST_FAIL_SWAP": "1"}, "restore", backup, "--identity", appliance["key"], "--yes")
+    r = tool({**env, "SUVERYN_BACKUP_TEST_FAIL_SWAP": "on"}, "restore", backup, "--identity", appliance["key"], "--yes")
     assert r.returncode == 1 and "swapping in the restored databases failed; nothing on this appliance was changed" in r.stdout, r.stdout
     assert psql("SELECT count(*) FROM chunks", gw_db) == "3"  # the first database wasn't swapped either
     assert psql("SELECT count(*) FROM pg_database WHERE datname LIKE '%\\_restoring' OR datname LIKE '%\\_replaced'") == "0"
@@ -483,7 +483,7 @@ def test_the_databases_are_swapped_all_at_once_or_not_at_all(appliance):
 @pytest.mark.parametrize("fail, says", [
     ({"SUVERYN_BACKUP_TEST_FAIL_FOLDER": "etc"}, "putting the restored etc folder in place failed"),    # the first folder
     ({"SUVERYN_BACKUP_TEST_FAIL_FOLDER": "host"}, "putting the restored host folder in place failed"),  # after etc was swapped
-    ({"SUVERYN_BACKUP_TEST_FAIL_ROLES": "1"}, "setting the roles' passwords failed"),                   # every folder in place
+    ({"SUVERYN_BACKUP_TEST_FAIL_ROLES": "on"}, "setting the roles' passwords failed"),                   # every folder in place
 ])
 def test_a_failure_after_the_databases_were_swapped_puts_everything_back(appliance, fail, says):
     """Audit of 25 October 2026, finding 2: the folders were replaced after the databases' transaction had
@@ -721,7 +721,7 @@ def test_each_backup_is_read_back_from_the_disk_and_its_checksum_kept_and_compar
     """Review of the backup strategy: a backup was checked only by its size. Now it is read back from the
     disk and compared, its checksum stays beside it, and check and restore compare it first."""
     env, folder = appliance["env"], appliance["target"] / "suveryn-backups" / "test-appliance"
-    r = tool({**env, "SUVERYN_BACKUP_TEST_CORRUPT": "1"}, "run")
+    r = tool({**env, "SUVERYN_BACKUP_TEST_CORRUPT": "on"}, "run")
     assert r.returncode == 1 and "backup failed (backup.verification_failed): the backup disk didn't give back what was written" in r.stdout, r.stdout
     assert not list(folder.iterdir())  # nothing half-written left
     assert tool(env, "run").returncode == 0

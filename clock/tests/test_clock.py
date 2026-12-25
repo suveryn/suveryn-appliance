@@ -1,5 +1,5 @@
 """suveryn-clock: the gateway's requests, within the bounds, without touching this machine's clock
-(SUVERYN_CLOCK_TEST=1 records what would be done)."""
+(SUVERYN_CLOCK_TEST=on records what would be done)."""
 
 import json
 import os
@@ -21,7 +21,7 @@ def ask(tmp_path: Path, request, synced: bool = False):
     requests.mkdir(exist_ok=True)
     state.mkdir(exist_ok=True)
     (requests / "request.json").write_text(request if isinstance(request, str) else json.dumps(request))
-    env = {**os.environ, "SUVERYN_CLOCK_TEST": "1", "SUVERYN_CLOCK_TEST_SYNCED": "1" if synced else "0",
+    env = {**os.environ, "SUVERYN_CLOCK_TEST": "on", "SUVERYN_CLOCK_TEST_SYNCED": "on" if synced else "off",
            "SUVERYN_CLOCK_REQUESTS": str(requests), "SUVERYN_CLOCK_STATE": str(state)}
     r = subprocess.run([sys.executable, "-I", str(TOOL), "request"], env=env, capture_output=True, text=True)
     assert not (requests / "request.json").exists()  # deleted whatever happens
@@ -114,7 +114,7 @@ def test_the_answer_is_readable_by_the_gateway_whatever_the_umask(tmp_path):
     requests, state = tmp_path / "requests", tmp_path / "state"
     requests.mkdir()
     (requests / "request.json").write_text(json.dumps({"id": "0123456789abcdef", "kind": "set", "offset_ms": 1000}))
-    env = {**os.environ, "SUVERYN_CLOCK_TEST": "1", "SUVERYN_CLOCK_REQUESTS": str(requests), "SUVERYN_CLOCK_STATE": str(state)}
+    env = {**os.environ, "SUVERYN_CLOCK_TEST": "on", "SUVERYN_CLOCK_REQUESTS": str(requests), "SUVERYN_CLOCK_STATE": str(state)}
     r = subprocess.run(["sh", "-c", f"umask 077 && exec {sys.executable} -I {TOOL} request"], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert state.stat().st_mode & 0o777 == 0o755 and (state / "result.json").stat().st_mode & 0o777 == 0o644
@@ -149,3 +149,15 @@ def test_a_failure_nobody_planned_for_is_answered_with_a_reference_handed_over_f
     handed = json.loads((refs / f"{ref}.json").read_text())
     assert (handed["part"], handed["code"], handed["error"]) == ("clock", "system.internal", "KeyError")
     assert "suveryn-clock" in handed["where"] and "Peeters" not in (refs / f"{ref}.json").read_text()
+
+
+def test_a_switch_is_on_or_off_and_any_other_word_stops_the_tool(tmp_path):
+    # one convention for switches (the handbook, 25 December 2026): SUVERYN_CLOCK_TEST was written 1
+    requests, state = tmp_path / "requests", tmp_path / "state"
+    requests.mkdir()
+    state.mkdir()
+    for word in ("1", "true", "yes"):
+        (requests / "request.json").write_text(json.dumps({"id": "0123456789abcdef", "kind": "nudge", "offset_ms": 4200}))
+        env = {**os.environ, "SUVERYN_CLOCK_TEST": word, "SUVERYN_CLOCK_REQUESTS": str(requests), "SUVERYN_CLOCK_STATE": str(state)}
+        r = subprocess.run([sys.executable, "-I", str(TOOL), "request"], env=env, capture_output=True, text=True)
+        assert r.returncode != 0 and "SUVERYN_CLOCK_TEST is a switch: 'on' or 'off'" in r.stderr + r.stdout, word

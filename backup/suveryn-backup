@@ -144,11 +144,28 @@ NAME = re.compile(r"suveryn-backup_(?P<name>[a-z0-9-]+)_(?P<when>\d{8}T\d{6}Z)\.
 AGE_RECIPIENT = re.compile(r"age1[02-9ac-hj-np-z]{58}")
 
 
+def switch(variable: str, default: bool = False) -> bool:
+    """A switch from the environment: on or off, in any case; not set or empty: ``default``. Any other word stops
+    the tool and names the variable (the handbook's one convention for switches, 25 December 2026)."""
+    word = os.environ.get(variable, "").strip().lower()
+    if word in ("on", "off"):
+        return word == "on"
+    if word:
+        raise SystemExit(f"{variable} is a switch: 'on' or 'off'")
+    return default
+
+
+# Every switch this tool reads. ``main`` reads them all before any work, so a wrong word stops the tool at once.
+SWITCHES = ("SUVERYN_BACKUP_ALLOW_FOLDER", "SUVERYN_BACKUP_NO_SERVICES", "SUVERYN_BACKUP_TEST", "SUVERYN_BACKUP_TEST_CORRUPT", "SUVERYN_BACKUP_TEST_FAIL_ROLES", "SUVERYN_BACKUP_TEST_FAIL_SWAP")
+
+
 # ---------------------------------------------------------------------------- messages are codes
 # What went wrong is a code of suveryn-core's registry of messages (its `backup` area; core's
 # docs/design/messages.md), never a word of this tool's own: the status file, a key test's result and a
 # request's answer carry `failure`, {kind, code, params}, which the gateway passes on and the page words.
 # The sentence beside it in this file is for the journal, never for a screen (suveryn-tracker#154).
+
+
 def _messages():
     path = Path(__file__).resolve().parent.parent / "messages" / "suveryn-messages"
     loader = importlib.machinery.SourceFileLoader("suveryn_messages", str(path))
@@ -236,7 +253,7 @@ def settings(for_writing: bool = True) -> dict | None:
         return None
     if not isinstance(c, dict) or c.get("target") in (None, "later"):
         return None
-    if c.get("target") == "folder" and ENV("SUVERYN_BACKUP_ALLOW_FOLDER") != "1":
+    if c.get("target") == "folder" and not switch("SUVERYN_BACKUP_ALLOW_FOLDER"):
         raise Failed("backup.settings_invalid", "a folder target is for tests only")
     if c.get("target") not in ("usb", "share", "folder"):
         raise Failed("backup.settings_invalid", f"unknown target {c.get('target')!r}")
@@ -624,7 +641,7 @@ def room_needed(folder: Path, parts: list[Path]) -> int:
 
 
 def free_space(folder: Path) -> int:
-    if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_FREE"):
+    if switch("SUVERYN_BACKUP_TEST") and ENV("SUVERYN_BACKUP_TEST_FREE"):
         return int(ENV("SUVERYN_BACKUP_TEST_FREE"))
     return shutil.disk_usage(folder).free
 
@@ -682,7 +699,7 @@ def write_backup(partial: Path, recipient: str, manifest: Path, dumps: list[Path
     if zstd_err or age_err:
         partial.unlink(missing_ok=True)
         raise Failed("system.internal", f"compressing or encrypting failed: {(age.stderr.read() or b'').decode().strip()[-200:]}")
-    if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_CORRUPT") == "1":
+    if switch("SUVERYN_BACKUP_TEST") and switch("SUVERYN_BACKUP_TEST_CORRUPT"):
         with open(partial, "r+b") as f:  # the tests: a disk that gives back something else
             f.seek(100)
             f.write(b"\xff" if f.read(1) != b"\xff" else b"\x00")
@@ -821,7 +838,7 @@ def cmd_list(a) -> int:
 def unpack_budget(dest: Path) -> int:
     """How many bytes a backup may unpack to in ``dest``: the free space, less what the appliance keeps
     for itself (audit of 25 October 2026, finding 3)."""
-    if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_UNPACK_BUDGET"):
+    if switch("SUVERYN_BACKUP_TEST") and ENV("SUVERYN_BACKUP_TEST_UNPACK_BUDGET"):
         return int(ENV("SUVERYN_BACKUP_TEST_UNPACK_BUDGET"))
     free = shutil.disk_usage(dest).free
     return free - max(UNPACK_RESERVE, free // 10)
@@ -1336,7 +1353,7 @@ def cmd_request(_a) -> int:
             STATE.mkdir(mode=0o755, parents=True, exist_ok=True)
             (STATE / RUN_NOW).write_text(now() + "\n")
             started = subprocess.run(["systemctl", "start", "--no-block", "suveryn-backup.service"], capture_output=True)
-            result["ok"] = started.returncode == 0 or ENV("SUVERYN_BACKUP_TEST") == "1"
+            result["ok"] = started.returncode == 0 or switch("SUVERYN_BACKUP_TEST")
         elif r.get("kind") == "disks":
             result.update(ok=True, disks=usb_disks())
         elif r.get("kind") == "test-share":
@@ -1455,7 +1472,7 @@ def restore_file(a, file: Path) -> int:
         say("restoring replaces this appliance's databases and the office's settings with the backup's; "
             "run again with --yes to go ahead")
         return 2
-    systemd = Path("/run/systemd/system").is_dir() and ENV("SUVERYN_BACKUP_NO_SERVICES") != "1"
+    systemd = Path("/run/systemd/system").is_dir() and not switch("SUVERYN_BACKUP_NO_SERVICES")
     STATE.mkdir(mode=0o755, parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="restore-", dir=STATE) as d:
         dest = Path(d)  # check_dumps lets PostgreSQL's superuser read the dumps in it
@@ -1559,7 +1576,7 @@ def swap_folders(files: list[str], moved: list[tuple[str, bool]]) -> None:
             if had:
                 os.rename(target, replaced)
             moved.append((f, had))
-            if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_FAIL_FOLDER") == f:
+            if switch("SUVERYN_BACKUP_TEST") and ENV("SUVERYN_BACKUP_TEST_FAIL_FOLDER") == f:
                 raise OSError(5, "a failure the tests make")
             os.rename(staged, target)
         except OSError as e:
@@ -1570,7 +1587,7 @@ def set_role_passwords(manifest: dict) -> None:
     """The roles' passwords from the restored settings, in one transaction: all of them or none."""
     sql = "".join(f"ALTER ROLE \"{role}\" PASSWORD '{pw.replace(chr(39), chr(39) * 2)}';\n"
                   for role, pw in role_passwords(VAR / "etc").items() if role in manifest["databases"].values())
-    if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_FAIL_ROLES") == "1":
+    if switch("SUVERYN_BACKUP_TEST") and switch("SUVERYN_BACKUP_TEST_FAIL_ROLES"):
         sql += "SELECT 1 / 0;\n"  # the tests: a failure after the first password, inside the transaction
     if sql:
         r = subprocess.run(as_pg(["psql", "-q", "-1", "-v", "ON_ERROR_STOP=1", "-d", "postgres"]), input=sql,
@@ -1621,7 +1638,7 @@ def swap_databases(databases: dict) -> None:
         if db in live:
             sql.append(f"ALTER DATABASE {quote(db)} RENAME TO {quote(db + '_replaced')};")
         sql.append(f"ALTER DATABASE {quote(db + '_restoring')} RENAME TO {quote(db)};")
-    if ENV("SUVERYN_BACKUP_TEST") == "1" and ENV("SUVERYN_BACKUP_TEST_FAIL_SWAP") == "1":
+    if switch("SUVERYN_BACKUP_TEST") and switch("SUVERYN_BACKUP_TEST_FAIL_SWAP"):
         sql.append("SELECT 1 / 0;")  # the tests: a failure after the first rename, inside the transaction
     sql.append("COMMIT;")
     r = subprocess.run(as_pg(["psql", "-q", "-v", "ON_ERROR_STOP=1", "-d", "postgres"]), input="\n".join(sql) + "\n",
@@ -1632,6 +1649,8 @@ def swap_databases(databases: dict) -> None:
 
 def main() -> int:
     global CONFIG, SHARE_SECRET, PART
+    for name in SWITCHES:
+        switch(name)
     ap = argparse.ArgumentParser(prog="suveryn-backup", description=__doc__.splitlines()[0])
     ap.add_argument("--settings", type=Path, help=f"the backup settings to use (default {CONFIG}): the web setup's "
                     "restore gives the target the office's backups are on")
@@ -1661,7 +1680,7 @@ def main() -> int:
     PART = part_of(a.command)
     CONFIG = a.settings or CONFIG
     SHARE_SECRET = a.share_secret or SHARE_SECRET
-    if a.command in ("run", "list", "restore", "key-test", "request") and os.geteuid() != 0 and ENV("SUVERYN_BACKUP_TEST") != "1":
+    if a.command in ("run", "list", "restore", "key-test", "request") and os.geteuid() != 0 and not switch("SUVERYN_BACKUP_TEST"):
         ap.error("run as root")
     try:
         return {"run": cmd_run, "status": cmd_status, "list": cmd_list, "check": cmd_check, "restore": cmd_restore,

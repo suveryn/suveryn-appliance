@@ -100,7 +100,7 @@ jobs:
         # files are left to the job that has what they need, and must run there: the focus test (a browser:
         # theme-focus) and the live test (a Keycloak: keycloak).
         run: |
-          SUVERYN_REQUIRE_KEYCLOAK=1 python3 -m pytest */tests image/packer/tests image/mkosi/test \
+          SUVERYN_REQUIRE_KEYCLOAK=on python3 -m pytest */tests image/packer/tests image/mkosi/test \
             keycloak/realm/tests keycloak/theme/tests \
             --deselect keycloak/theme/tests/test_focus.py --deselect keycloak/tests/test_live.py \
             -q -p no:cacheprovider -rs
@@ -112,7 +112,7 @@ jobs:
         run: |
           chmod o+x "$HOME" "$HOME/work"
           sudo env SUVERYN_CORE="$SUVERYN_CORE" SUVERYN_TEST_PG_HOST=/var/run/postgresql SUVERYN_TEST_PG_PORT=5432 \
-            SUVERYN_REQUIRE_LIBREOFFICE=1 SUVERYN_REQUIRE_KEYCLOAK=1 \
+            SUVERYN_REQUIRE_LIBREOFFICE=on SUVERYN_REQUIRE_KEYCLOAK=on \
             python3 -m pytest */tests image/packer/tests image/mkosi/test \
             keycloak/realm/tests keycloak/theme/tests \
             --deselect keycloak/theme/tests/test_focus.py --deselect keycloak/tests/test_live.py \
@@ -170,7 +170,7 @@ jobs:
           key: keycloak-${{ steps.pin.outputs.sha256 }}
 
       - name: Our sign-in in three languages, and the administrator signs in
-        run: SUVERYN_REQUIRE_KEYCLOAK=1 python3 -m pytest keycloak/tests -q -p no:cacheprovider -rs
+        run: SUVERYN_REQUIRE_KEYCLOAK=on python3 -m pytest keycloak/tests -q -p no:cacheprovider -rs
 
   theme-focus:
     name: The sign-in's focus rings, in a browser
@@ -189,7 +189,7 @@ jobs:
           "$HOME/venv/bin/pip" install --quiet pytest==9.1.1 playwright==1.63.0
           "$HOME/venv/bin/playwright" install --with-deps chromium
       - name: One focus ring on the password box
-        run: SUVERYN_REQUIRE_BROWSER=1 "$HOME/venv/bin/pytest" keycloak/theme/tests/test_focus.py -q -p no:cacheprovider -rs
+        run: SUVERYN_REQUIRE_BROWSER=on "$HOME/venv/bin/pytest" keycloak/theme/tests/test_focus.py -q -p no:cacheprovider -rs
 
   executable-bits:
     name: Scripts keep their executable bit
