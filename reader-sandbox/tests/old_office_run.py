@@ -1,13 +1,13 @@
-"""Run core's old_office.convert as the reader does: the arguments are core's src folder, the file, its kind, the work
-folder. suveryn_harness is entered without its __init__ (which loads the whole harness): only its messages module,
-as the appliance's web setup loads it."""
+"""Run core's old_office.convert as the reader does: the arguments are core's checkout, the file, its kind, the work
+folder. Run with a Python that has core's packages (test_sandbox.py says which). suveryn_harness is entered without
+its __init__ (which loads the whole harness): only the modules this reading imports, its messages and its settings."""
 import json, sys, types
 from pathlib import Path
 core, path, kind, work = sys.argv[1:5]
 harness = types.ModuleType("suveryn_harness")
 harness.__path__ = [f"{core}/packages/harness/src/suveryn_harness"]
 sys.modules["suveryn_harness"] = harness
-sys.path.insert(0, f"{core}/packages/rag/src")
+sys.path[:0] = [f"{core}/packages/rag/src", f"{core}/packages/limits/src"]
 from suveryn_rag import old_office
 from suveryn_rag.reading import Unreadable
 import socket

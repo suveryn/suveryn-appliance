@@ -62,12 +62,12 @@ jobs:
         # screen tests want python3-pyte (a terminal to draw on) and skipped here without it. The stick's
         # partitions and the installer's log on a real FAT partition want sfdisk, mkfs.vfat and mtools (#144). The
         # sandbox converts old Word and PowerPoint files with LibreOffice through core's own code, as the image
-        # does (#293; core's old_office needs olefile). The theme's tests import fontTools and defusedxml (#223).
+        # does (#293; what core's own code imports is installed further down). The theme's tests import fontTools and defusedxml (#223).
         run: |
           sudo apt-get update -qq
           pgvector=$(apt-cache search --names-only '^postgresql-[0-9]+-pgvector$' | awk '{print $1}' | sort -V | tail -1)
           sudo apt-get install -y -qq python3-pytest python3-yaml python3-seccomp python3-pyte age zstd dnsmasq iproute2 \
-            fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui python3-olefile \
+            fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui \
             python3-fonttools python3-defusedxml \
                                       postgresql postgresql-contrib "$pgvector"
           sudo systemctl start postgresql
@@ -94,6 +94,17 @@ jobs:
           pipx install "uv==$(python3 -c "import json; print(json.load(open('provision/versions.json'))['uv']['version'])")"
           uv run -q keycloak/theme/build_theme.py
 
+      - name: A Python with what core's old-Office reading imports
+        # The sandbox's test runs core's own code (reader-sandbox/tests/old_office_run.py), which reads its settings
+        # with pydantic-settings since suveryn-tracker#187. Core's whole environment is gigabytes; this one holds the
+        # three packages that reading imports, at the versions of core's own lock, on the system Python the reader's
+        # user can reach.
+        run: |
+          uv export --quiet --project "$SUVERYN_CORE" --frozen --no-emit-workspace --no-hashes --package suveryn-rag -o "$RUNNER_TEMP/core-lock.txt"
+          uv venv --quiet --python /usr/bin/python3 "$HOME/core-reading"
+          uv pip install --quiet --python "$HOME/core-reading/bin/python" -c "$RUNNER_TEMP/core-lock.txt" pydantic pydantic-settings olefile
+          echo "SUVERYN_CORE_PYTHON=$HOME/core-reading/bin/python" >> "$GITHUB_ENV"
+
       - name: As a user (what a developer runs)
         # The glob goes one folder deep, so Keycloak's two deeper test folders are named (#223).
         # SUVERYN_REQUIRE_KEYCLOAK makes a skip under keycloak/ a failure (keycloak/conftest.py). Two
@@ -111,7 +122,7 @@ jobs:
         # /home/runner, which other users can't traverse by default.
         run: |
           chmod o+x "$HOME" "$HOME/work"
-          sudo env SUVERYN_CORE="$SUVERYN_CORE" SUVERYN_TEST_PG_HOST=/var/run/postgresql SUVERYN_TEST_PG_PORT=5432 \
+          sudo env SUVERYN_CORE="$SUVERYN_CORE" SUVERYN_CORE_PYTHON="$SUVERYN_CORE_PYTHON" SUVERYN_TEST_PG_HOST=/var/run/postgresql SUVERYN_TEST_PG_PORT=5432 \
             SUVERYN_REQUIRE_LIBREOFFICE=on SUVERYN_REQUIRE_KEYCLOAK=on \
             python3 -m pytest */tests image/packer/tests image/mkosi/test \
             keycloak/realm/tests keycloak/theme/tests \

@@ -9,7 +9,7 @@ operating-system side (suveryn-tracker#15):
 |---|---|
 | `suveryn-reader-sandbox` | The wrapper suveryn-core starts the reader with (`SUVERYN_EXTRACT_WRAPPER`). |
 | `provision-reader.sh` | Creates the reader's user, group and folders, and installs python3-seccomp. Idempotent. |
-| `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. |
+| `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. The old-Office check runs core's code with a Python that has core's packages: the checkout's own `.venv`, or the one `SUVERYN_CORE_PYTHON` names (CI makes a small one from core's lock). |
 
 ## What the sandbox does
 
