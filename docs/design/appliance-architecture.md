@@ -340,9 +340,10 @@ goes: [`image/mkosi/README.md`](../../image/mkosi/README.md).
 
 - **In a virtual machine with a virtual TPM** (QEMU, OVMF, swtpm): a small test system without the
   GPU parts boots, installs from a virtual USB stick, unlocks with the TPM, refuses a changed system
-  block, asks for the recovery key when the TPM state changes, updates into slot B and falls back to
-  A when B is broken. This runs on any machine, slowly without hardware acceleration, and
-  faster on one with KVM (decision D4).
+  block, and asks for the recovery key when the TPM state changes. Updating into slot B and falling
+  back to A when B is broken joins this test with updates themselves (step 6 of the build order,
+  not built). This runs on any machine, slowly without hardware acceleration, and faster on one
+  with KVM (decision D4).
 - **On real hardware with the GPU**, once (#48): the full image from a real USB stick to a working
   chat over HTTPS.
 
