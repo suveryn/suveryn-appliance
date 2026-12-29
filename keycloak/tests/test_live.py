@@ -15,12 +15,14 @@ CI's keycloak job sets SUVERYN_REQUIRE_KEYCLOAK, which turns a skip into a failu
 
 import base64
 import hashlib
+import hmac
 import html
 import json
 import os
 import re
 import secrets
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -216,3 +218,44 @@ def test_the_offices_administrator_signs_in_end_to_end(keycloak):
     # (suveryn-tracker#128; an imported account holds the default role only when the realm file names it)
     account = (claims[1].get("resource_access") or {}).get("account", {}).get("roles", [])
     assert ("manage-account" in account) == keycloak["maps_manage_account"], account
+
+
+def totp(secret: str) -> str:
+    """The six digits an authenticator app shows now for the secret Keycloak's page gives (RFC 6238)."""
+    digest = hmac.new(secret.encode(), struct.pack(">Q", int(time.time() // 30)), hashlib.sha1).digest()
+    at = digest[-1] & 15
+    return f"{(struct.unpack('>I', digest[at:at + 4])[0] & 0x7FFFFFFF) % 10**6:06d}"
+
+
+def test_two_step_sign_in_is_set_up_and_used_with_the_codes_in_boxes(keycloak):
+    """suveryn-tracker#424: our two pages in the real Keycloak. The fields keep the names Keycloak reads, each is
+    named by its label, and the code signs the person in. Last here: from now on the administrator needs a code."""
+    browser = Browser()
+    status, headers, page = browser.request(authorization_url() + "&kc_action=CONFIGURE_TOTP")
+    action = html.unescape(re.search(r'<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"', page).group(1))
+    status, headers, page = browser.request(action, {"username": ADMINISTRATOR["email"], "password": ADMINISTRATOR["password"]})
+    if status == 302:
+        status, headers, page = browser.request(headers["Location"])
+    assert status == 200 and 'data-code-digits="6"' in page and "/js/codeBoxes.js" in page, page[:800]
+    ids = set(re.findall(r'<input[^>]*\bid="([^"]+)"', page))
+    assert {"totp", "userLabel"} <= set(re.findall(r'<label[^>]*\bfor="([^"]+)"', page)) <= ids | {"login-select-toggle"}
+    form = html.unescape(re.search(r'<form action="([^"]+)"[^>]*id="kc-totp-settings-form"', page).group(1))
+    secret = html.unescape(re.search(r'name="totpSecret" value="([^"]+)"', page).group(1))
+    # a wrong code: the sentence is under the field and describes it
+    _, _, page = browser.request(form, {"totp": "000000", "totpSecret": secret, "userLabel": "phone"})
+    assert 'aria-describedby="input-error-otp-code"' in page and 'id="input-error-otp-code"' in page
+    form = html.unescape(re.search(r'<form action="([^"]+)"[^>]*id="kc-totp-settings-form"', page).group(1))
+    secret = html.unescape(re.search(r'name="totpSecret" value="([^"]+)"', page).group(1))
+    status, headers, page = browser.request(form, {"totp": totp(secret), "totpSecret": secret, "userLabel": "phone"})
+    assert status == 302, page[:800]
+
+    browser = Browser()
+    status, headers, page = sign_in(browser, ADMINISTRATOR["password"])
+    assert status == 200 and 'data-code-digits="6"' in page, page[:800]
+    assert re.search(r'Signing in as\s*<b[^>]*>' + re.escape(ADMINISTRATOR["email"]) + "</b>", page)
+    assert '<label for="otp"' in page and re.search(r'<input id="otp" name="otp"[^>]*aria-describedby="otp-hint"', page)
+    form = html.unescape(re.search(r'<form[^>]*id="kc-otp-login-form"[^>]*action="([^"]+)"', page).group(1))
+    # Keycloak takes a code once: the next one is needed when the set-up used this half minute's
+    time.sleep(30 - time.time() % 30 + 1)
+    status, headers, page = browser.request(form, {"otp": totp(secret)})
+    assert status == 302 and headers["Location"].startswith(f"{PUBLIC}/auth/callback?"), page[:800]

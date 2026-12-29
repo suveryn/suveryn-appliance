@@ -207,6 +207,57 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
    and the field is the only required one on its page, so the mark said nothing. The input keeps its
    required attribute. */
 .suv-card .pf-v5-c-form__label-required { display: none; }
+/* The two-step code (code-field.ftl, js/codeBoxes.js; boards A05, A06 and A09, suveryn-tracker#424): a box per digit,
+   44px as the other fields, in two halves with a dash between, centred. The boxes are drawn; the field lies over them,
+   its text and cursor transparent, so a click, the keyboard and a screen reader meet one ordinary field. Without
+   JavaScript none of this applies (.suv-code is the script's) and the field looks as the others. */
+.suv-card .suv-code.pf-v5-c-form-control {
+  --suv-code-gap: 8px; --suv-code-half: 24px;  /* between two boxes; extra between the halves */
+  position: relative; display: block; width: 100%; max-width: 328px; margin: 0 auto; background: transparent;
+}
+.suv-card .suv-code[data-code-digits="8"] { max-width: 432px; }
+.suv-card .suv-code.pf-v5-c-form-control::before { display: none; }
+.suv-card .suv-code > input {
+  position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; padding: 0; background: transparent;
+  color: transparent; -webkit-text-fill-color: transparent; caret-color: transparent; forced-color-adjust: none;
+}
+.suv-card .suv-code > input::selection { color: transparent; background: transparent; }
+.suv-card .suv-code > input:autofill { transition: background-color 1e6s; }  /* the browser's own yellow or blue never arrives */
+.suv-code-boxes { display: flex; gap: var(--suv-code-gap); }
+.suv-code-boxes > span {
+  position: relative; flex: 1 1 0; min-width: 0; height: 44px; display: flex; align-items: center; justify-content: center;
+  border: 1px solid var(--suv-line); border-radius: 6px; background: var(--suv-bg);
+  color: var(--suv-text); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.suv-code-boxes > .suv-code-second-half { margin-left: var(--suv-code-half); }
+.suv-code-boxes > .suv-code-second-half::before {
+  content: ""; position: absolute; top: 50%; width: 12px; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--suv-text-dimmer);
+  left: calc((var(--suv-code-gap) + var(--suv-code-half) + 12px) / -2 - 1px);  /* the middle of the space between the halves */
+}
+.suv-code.pf-m-error .suv-code-boxes > span { border: 1.5px solid var(--suv-text); }
+.suv-code.suv-code .suv-code-boxes > .suv-active { border: 1px solid var(--suv-teal-focus); box-shadow: 0 0 0 3px var(--suv-teal-glow); }
+.suv-code-boxes > .suv-caret::after { content: ""; width: 1px; height: 20px; background: var(--suv-text); }
+@media (forced-colors: active) {  /* the system's own colours: it drops backgrounds, which the dash and the cursor are */
+  .suv-code-boxes > .suv-active { outline: 2px solid Highlight; }
+  .suv-code-boxes > .suv-code-second-half::before, .suv-code-boxes > .suv-caret::after { forced-color-adjust: none; background: CanvasText; }
+}
+.suv-card .suv-code ~ .pf-v5-c-form__helper-text { margin-top: 8px; }
+/* the error in the help text's place: the icon the other fields carry inside stands before the sentence */
+.suv-card .suv-code-error { display: flex; align-items: center; gap: 8px; color: var(--suv-text); }
+.suv-card .suv-code-error .suv-icon { flex: none; width: 16px; height: 16px; }
+
+/* Who is signing in (template.ftl, board A05): a line above the form, not a field. A long name wraps. */
+.suv-who {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--suv-line); font-size: 15px; line-height: 1.5; color: var(--suv-text-dim);
+}
+.suv-card .pf-v5-c-form:has(> .suv-who) { margin-bottom: 16px !important; }  /* PatternFly's own differs by width, with !important */
+.suv-who-id { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.suv-who-id > svg { flex: none; }
+.suv-who-id > span { min-width: 0; overflow-wrap: anywhere; }
+.suv-who b { font-weight: 600; color: var(--suv-text); }
+.suv-who a { flex: none; font-size: 13px; }
+
 /* The instruction of "Wachtwoord vergeten?" sits above the field (login-reset-password.ftl, A03). */
 .suv-instruction { margin: 0 0 16px; font-size: 13.5px; line-height: 1.45; color: var(--suv-text-dim); }
 
@@ -298,4 +349,5 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
   .suv-card .pf-v5-c-login__main-header { padding: 22px 20px 6px; }
   .suv-card .pf-v5-c-login__main-header .suv-language { position: static; justify-content: flex-end; margin-top: 12px; }
   .suv-card .pf-v5-c-login__main-body { padding: 6px 20px 22px; }
+  .suv-card .suv-code.pf-v5-c-form-control { --suv-code-gap: 4px; --suv-code-half: 20px; }
 }

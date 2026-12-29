@@ -22,7 +22,8 @@ reverse proxy stands and checks that:
 
 - the sign-in page is ours in Dutch, French and English (our words, logo and stylesheet);
 - a wrong password signs nobody in;
-- the administrator signs in end to end: the page, the password, the code, the tokens.
+- the administrator signs in end to end: the page, the password, the code, the tokens;
+- two-step sign-in is set up on our page, with a wrong code first, and then used to sign in.
 
 It needs Java 21, the built theme, a suveryn-core with the pinned commit (`SUVERYN_CORE`), and an empty
 PostgreSQL database `keycloak` owned by a role `keycloak`, on `127.0.0.1:5432` as on the appliance:

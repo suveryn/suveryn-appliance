@@ -1,7 +1,7 @@
 """Screenshots of the sūveryn login theme, page by page, as a person reaches them.
 
 Starts Keycloak with the built theme and a throwaway realm (screenshots-realm.json: four users and a
-public client), walks the eight pages a notary can meet, and writes a PNG per page at 1440 and 390 px
+public client), walks the eight pages a notary can meet and the two-step code after a wrong one, and writes a PNG per page at 1440 and 390 px
 wide, in Dutch, the realm's default language. These are the "code" side of the design boards
 (the canvas "Sūveryn · interface", page "Aanmelden"): a change to the theme shows here before it ships.
 
@@ -26,7 +26,7 @@ OUT = HERE / "out"
 JAR = HERE.parent / "build" / "suveryn-keycloak-theme.jar"
 PW = "Welkom-bij-suveryn-1"
 PAGES = ("a01-login", "a02-wrong-password", "a03-forgot-password", "a04-email-sent", "a05-two-step-code",
-         "a06-two-step-set-up", "a07-new-password", "a08-error")
+         "a06-two-step-set-up", "a07-new-password", "a08-error", "a09-wrong-code")
 
 
 def keycloak_home() -> Path:
@@ -81,6 +81,7 @@ def walk(width: int, tag: str) -> None:
         page.click("a[href*='reset-credentials']"); page.wait_for_load_state(); shot("a03-forgot-password")
         page.fill("#username", "notaris@kantoor.test"); page.click("input[type=submit], button[type=submit]"); page.wait_for_load_state(); shot("a04-email-sent")
         sign_in("tweestaps", PW); shot("a05-two-step-code")
+        page.keyboard.type("000000"); page.keyboard.press("Enter"); page.wait_for_selector("#input-error-otp"); shot("a09-wrong-code")
         sign_in("instellen", PW); shot("a06-two-step-set-up")
         ctx.clear_cookies()
         sign_in("nieuw", PW); shot("a07-new-password")

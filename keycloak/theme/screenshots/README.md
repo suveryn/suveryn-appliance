@@ -2,9 +2,9 @@
 
 `shoot.py` starts Keycloak with the built theme and a throwaway realm, walks the eight pages a notary can
 meet and writes a PNG per page, at 1440 and 390 px wide, in Dutch: sign in, a wrong password, forgot
-password, the e-mail notice, the two-step code, setting up the authenticator, a new password, and the
+password, the e-mail notice, the two-step code (also after a wrong one), setting up the authenticator, a new password, and the
 error page. They are the "code" side of the design boards for these pages (the canvas *Sūveryn ·
-interface*, page *Aanmelden*, boards A01 to A08), the way suveryn-core's screen previews are for the chat
+interface*, page *Aanmelden*, boards A01 to A09), the way suveryn-core's screen previews are for the chat
 UI: a change to the theme is checked against its board here before it is merged (the handbook's decision
 of 6 November 2026).
 
