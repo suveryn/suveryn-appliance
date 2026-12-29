@@ -6,11 +6,11 @@ It is a standard Keycloak theme (FreeMarker templates, CSS, message bundles) tha
 
 | Part | Extends (Keycloak 26.8) | What differs |
 |---|---|---|
-| `login` | `keycloak.v2` | `template.ftl`: the page frame (logo, tagline, optional "Air-gapped" badge, centred card), copied from keycloak.v2's with only the frame replaced. `login.ftl`: one line under the password field. `login-reset-password.ftl`: the instruction above the field instead of under the buttons. `buttons.ftl`: keycloak.v2's button macros, with one change: a group of two or more buttons is one right-aligned row, the way out first and the main action last, as the chat UI's dialogs (a column on a phone; focus on the way out when deleting; suveryn-tracker#99). Styles, Lucide eye icons for show/hide password and the Lucide languages icon before the language menu (as in the chat UI), messages. Every other page (TOTP, password update, errors, …) is Keycloak's, inside the sūveryn frame |
+| `login` | `keycloak.v2` | `template.ftl`: the page frame (logo, tagline, optional "Air-gapped" badge, centred card), copied from keycloak.v2's with only the frame replaced. `login.ftl`: one line under the password field. `login-reset-password.ftl`: the instruction above the field instead of under the buttons. The chosen account is a line (*Inloggen als …*, *Ander account*) instead of a read-only field, on every page that shows it (the `username` macro in `template.ftl`). `login-otp.ftl` and `login-config-totp.ftl`: the two-step code in boxes (`code-field.ftl`, `resources/js/codeBoxes.js`; [below](#the-two-step-code)), and each label tied to its field. `buttons.ftl`: keycloak.v2's button macros, with one change: a group of two or more buttons is one right-aligned row, the way out first and the main action last, as the chat UI's dialogs (a column on a phone; focus on the way out when deleting; suveryn-tracker#99). Styles, Lucide eye icons for show/hide password and the Lucide languages icon before the language menu (as in the chat UI), messages. Every other page (password update, errors, …) is Keycloak's, inside the sūveryn frame |
 | `account` | `keycloak.v3` | Through its supported settings only: logo, favicon, title, stylesheet, messages. The stylesheet gives it the sign-in's fields (hairline border, 6px corners, teal focus ring, no PatternFly underline), sizes (fields and buttons 44px, the masthead's user menu 32px), the brand's colours (tokens v3.7): orange for buttons that act and links, ink for the current menu item (an ink bar and bold text), required marks, field errors and notices, and hairline dividers in the sidebar |
 | `email` | `keycloak` | `html/template.ftl`: the HTML frame, headed by the lockup (the brand icon, inlined as SVG, next to the wordmark as text; clients that strip SVG, such as Gmail and Outlook for Windows, show the wordmark alone). Messages. Plain-text emails are Keycloak's |
 
-Because only the frame, one line and one page are overridden, a Keycloak upgrade keeps working. After an upgrade, compare `src/suveryn/login/template.ftl`, `login.ftl` and `login-reset-password.ftl` with the new `keycloak.v2` versions (the header comment in each says which version they come from).
+Because only the frame and a few pages are overridden, a Keycloak upgrade keeps working. After an upgrade, compare `src/suveryn/login/template.ftl`, `login.ftl`, `login-reset-password.ftl`, `login-otp.ftl` and `login-config-totp.ftl` with the new `keycloak.v2` versions (the header comment in each says which version they come from).
 
 ## Build
 
@@ -53,6 +53,17 @@ From the reviewed login mockup and the Sūveryn Design System:
 - **Notices** (wrong password, "you need to change your password", expired page, and the account console's toasts) are the brand's one notice box instead of PatternFly's amber, red, blue and green: `surface-alt`, a hairline border, 10px corners, ink text. The icon carries the meaning: an ink triangle or circle for warnings and errors, a teal-ink check for a success, a quiet icon for information. Icons are Lucide. Field errors are ink too, with a heavier border (1.5px): the brand has no red and orange means "act", so an error is told apart by its icon and message.
 - Under the password field: "Works with your office's existing directory account too." LDAP/AD users sign in with this same form; there is no separate "sign in with" button.
 
+## The two-step code
+
+A box per digit, in two halves with a dash between, at sign-in and when setting up the authenticator app (boards A05, A06 and A09, whose rules it keeps; suveryn-tracker#424).
+
+- **It is one text field.** Its name and what Keycloak receives are as in keycloak.v2. `codeBoxes.js` draws the boxes over it and hides its own text and cursor; without JavaScript it is an ordinary field.
+- **The number of boxes** is the realm's (`policy.digits`): six from the first installation, or eight, Keycloak's only other choice. With eight, six digits can still be sent: an app set up earlier keeps giving six. The other way round doesn't work: that app has to be set up again.
+- **A digit erased in the middle** leaves its box empty and the others where they are. The field then holds a space there, which goes before the form is sent. A code sent with an empty box is a wrong code, as a short one always was.
+- **Nothing is sent by itself** after the last digit: a mistyped one would count as a failed sign-in.
+
+The idea, a field under drawn boxes, is that of [input-otp](https://github.com/guilhermerodz/input-otp) (MIT), which is made for React.
+
 ## The "Air-gapped" badge
 
 The badge is the website hero's badge from [suveryn-website](https://github.com/suveryn/suveryn-website) `index.html`: the Lucide wifi-off icon (9×9, stroke-width 2.4), 11px/600 text (the brand's label style), the teal wash and border, 20px radius and `3px 8px` padding, with text and icon in the brand's teal-ink (`#007973`; the website's `#0F8A82` measures 4.1:1 on the badge's wash).
@@ -71,7 +82,7 @@ It states a fact, so it shows **only when the installation's network mode is `ai
 
 ## Screenshots: the theme against its boards
 
-[`screenshots/shoot.py`](screenshots/README.md) starts Keycloak with the built theme and a throwaway realm and photographs the eight pages a notary can meet, at 1440 and 390 px. They are the "code" side of the design boards for the sign-in (the canvas *Sūveryn · interface*, page *Aanmelden*, A01 to A08): a change to the theme is checked against its board there before it is merged, as suveryn-core's screen previews are for the chat UI.
+[`screenshots/shoot.py`](screenshots/README.md) starts Keycloak with the built theme and a throwaway realm and photographs the eight pages a notary can meet, and the code page after a wrong code, at 1440 and 390 px. They are the "code" side of the design boards for the sign-in (the canvas *Sūveryn · interface*, page *Aanmelden*, A01 to A09): a change to the theme is checked against its board there before it is merged, as suveryn-core's screen previews are for the chat UI.
 
 ## Tests
 
@@ -79,7 +90,7 @@ It states a fact, so it shows **only when the installation's network mode is `ai
 uv run --no-project --with pytest --with fonttools==4.66.1 --with defusedxml==0.7.1 pytest keycloak/theme/tests
 ```
 
-The tests check the rules above in the sources: parent themes, light only, no admin theme, the tagline, the badge (off by default, website styling), no white on the accent, contrast of every text colour by OKLCH lightness, what each colour means (orange for acting, ink errors, notices and navigation), a choice of one as the ink dot, the focus token, nothing loaded from the internet, IBM Plex Mono only for the wordmark, formal Dutch, UK English, and the built output (crop, outlined logo, fonts, notices). `test_focus.py` reads in a browser that a password box shows one focus ring: the whole box for its field, the eye button alone for itself (suveryn-tracker#306). It needs Playwright with its Chromium (add `--with playwright` to the command, after `playwright install chromium` once) and skips without; CI runs it in a job of its own (`theme-focus`), where a missing browser fails. `test_build.py` checks that the jar is byte-for-byte reproducible (fixed entry order, dates and permissions) and that `SUVERYN_BRAND_REPO` can't pass options to git; it needs fontTools, like the build.
+The tests check the rules above in the sources: parent themes, light only, no admin theme, the tagline, the badge (off by default, website styling), no white on the accent, contrast of every text colour by OKLCH lightness, what each colour means (orange for acting, ink errors, notices and navigation), a choice of one as the ink dot, the focus token, nothing loaded from the internet, IBM Plex Mono only for the wordmark, formal Dutch, UK English, and the built output (crop, outlined logo, fonts, notices). `test_focus.py` reads in a browser that a password box shows one focus ring: the whole box for its field, the eye button alone for itself (suveryn-tracker#306), and how the two-step code's boxes take typing, pasting, clicks and the arrow keys (#424). It needs Playwright with its Chromium (add `--with playwright` to the command, after `playwright install chromium` once) and skips without; CI runs it in a job of its own (`theme-focus`), where a missing browser fails. `test_build.py` checks that the jar is byte-for-byte reproducible (fixed entry order, dates and permissions) and that `SUVERYN_BRAND_REPO` can't pass options to git; it needs fontTools, like the build.
 
 Checked by hand against Keycloak 26.8.0 with the `suveryn` development realm from suveryn-core:
 

@@ -1,28 +1,21 @@
 <#-- Sūveryn login layout: keycloak.v2's template.ftl (Keycloak 26.8) with the page frame replaced
-     by the sūveryn brand header and a centred card. Everything inside the card is unchanged. -->
-<#import "field.ftl" as field>
+     by the sūveryn brand header and a centred card, and the chosen account as a line (username, below). The rest
+     of the card is unchanged. -->
 <#import "footer.ftl" as loginFooter>
 <#import "theme-resources.ftl" as themeResourceTags>
+<#-- Who is signing in, on every page that shows the chosen account (suveryn-tracker#424, board A05): a line instead of
+     keycloak.v2's read-only field, which looked like one more to fill in. The link starts the sign-in again, as its
+     button did. The message is one sentence with the name at {0}, cut there so that the name can be bold. -->
 <#macro username>
-  <#assign label>
-    <#if !realm.loginWithEmailAllowed>${msg("username")}<#elseif !realm.registrationEmailAsUsername>${msg("usernameOrEmail")}<#else>${msg("email")}</#if>
-  </#assign>
-  <@field.group name="username" label=label>
-    <div class="${properties.kcInputGroup}">
-      <div class="${properties.kcInputGroupItemClass} ${properties.kcFill}">
-        <span class="${properties.kcInputClass} ${properties.kcFormReadOnlyClass}">
-          <input id="kc-attempted-username" value="${auth.attemptedUsername}" readonly>
-        </span>
-      </div>
-      <div class="${properties.kcInputGroupItemClass}">
-        <button id="reset-login" class="${properties.kcFormPasswordVisibilityButtonClass} kc-login-tooltip" type="button" 
-              aria-label="${msg('restartLoginTooltip')}" onclick="location.href='${url.loginRestartFlowUrl}'">
-            <i class="fa-sync-alt fas" aria-hidden="true"></i>
-            <span class="kc-tooltip-text">${msg("restartLoginTooltip")}</span>
-        </button>
-      </div>
-    </div>
-  </@field.group>
+  <#assign suvWho = msg("suverynSigningInAs", "|")?split("|")>
+  <div class="suv-who">
+    <span class="suv-who-id">
+      <#-- Lucide "user" -->
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      <span>${suvWho[0]}<b id="kc-attempted-username">${auth.attemptedUsername}</b>${suvWho[1]}</span>
+    </span>
+    <a id="reset-login" href="${url.loginRestartFlowUrl}">${msg("suverynAnotherAccount")}</a>
+  </div>
 </#macro>
 
 <#macro registrationLayout bodyClass="" displayInfo=false displayMessage=true displayRequiredFields=false>
