@@ -71,7 +71,7 @@ def test_the_network_modes_units_load_the_rules_before_the_network():
 def test_first_boot_settings_are_the_known_ones_only(tmp_path):
     cfg = tmp_path / "first-boot.env"
     cfg.write_text("PUBLIC_URL=https://suveryn.office.example\nNETWORK_MODE=connected\nOUTBOUND=approved\n"
-                   "SITE=on-premise\nMODELS_FROM=/media/suveryn-models\n")
+                   "SITE=on-premises\nMODELS_FROM=/media/suveryn-models\n")
     assert p.first_boot_config(cfg)["NETWORK_MODE"] == "connected"
     assert p.first_boot_config(cfg)["OUTBOUND"] == "approved"
     cfg.write_text("PUBLIC_URL=https://x.example\nSUVERYN_EXTRACT_UNSANDBOXED=on\n")

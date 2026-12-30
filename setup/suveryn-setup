@@ -76,8 +76,8 @@ SEEN_DONE_WAIT = int(ENV("SUVERYN_SETUP_SEEN_DONE_WAIT", str(30 * 60)))  # how l
 RESTORE_SEEN_WAIT = int(ENV("SUVERYN_SETUP_RESTORE_SEEN_WAIT", "120"))
 
 # Where the machine runs, for the GPU licence check: an office's appliance is on its premises. A test
-# machine in a datacenter (the Pod) says "test" (SUVERYN_SETUP_SITE=test), never "on-premise".
-SITE = ENV("SUVERYN_SETUP_SITE", "on-premise")
+# machine in a datacenter (the Pod) says "test" (SUVERYN_SETUP_SITE=test), never "on-premises".
+SITE = ENV("SUVERYN_SETUP_SITE", "on-premises")
 SHARE_TIMEOUT = float(ENV("SUVERYN_SETUP_SHARE_TIMEOUT", "5"))
 MAX_BODY = 300 * 1024
 MAX_PEM = 64 * 1024

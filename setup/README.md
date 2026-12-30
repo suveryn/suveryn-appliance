@@ -126,7 +126,7 @@ with a reference for a failure nobody planned for.
 
 ```bash
 suveryn-provision first-boot --public-url https://<name>.local --network-mode <mode> [--outbound <outgoing>] \
-    --site on-premise --administrator <file in /run, deleted afterwards> [--models-from <a disk labelled SUVERYN-MODELS>]
+    --site on-premises --administrator <file in /run, deleted afterwards> [--models-from <a disk labelled SUVERYN-MODELS>]
 ```
 
 and turns its `== step` lines into the screen's five steps: **database** (the GPU licence and memory checks, the

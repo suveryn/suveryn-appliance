@@ -55,7 +55,7 @@ is FAT32 and so writable from any computer, at `suveryn/first-boot.env`:
 PUBLIC_URL=https://suveryn.office.example
 NETWORK_MODE=air-gapped          # connected | air-gapped
 OUTBOUND=approved                # connected only: approved (the default) | all
-SITE=on-premise                  # required with a GeForce card: on-premise | datacenter (refused) | test
+SITE=on-premises                 # required with a GeForce card: on-premises | datacenter (refused) | test
 CASES_ACCESS=members             # who sees a new case by default: members (the default) | office (everyone signed in)
 CASES_KEEP=manual                # how long a closed case is kept: 6m | 1y | 5y | manual (the default: until deleted by hand)
 CONVERSATIONS_KEEP=manual        # how long saved conversations are kept, from their last change: the same choices and default

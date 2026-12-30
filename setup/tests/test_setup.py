@@ -506,7 +506,7 @@ def test_provisioning_reports_each_step_then_closes_setup_once_complete_was_show
     args = json.loads(Path(f"{tool}.args").read_text())
     assert args[:3] == ["first-boot", "--public-url", "https://notary-brussels-01.local"]
     assert args[args.index("--network-mode") + 1] == "connected" and args[args.index("--outbound") + 1] == "approved"
-    assert args[args.index("--site") + 1] == "on-premise"
+    assert args[args.index("--site") + 1] == "on-premises"
     assert not (s.ANSWERS.exists())                        # the password file with it
     assert not Path(args[args.index("--administrator") + 1]).exists()
     assert s.SETUP_COMPLETE.exists() and not s.NGINX_SETUP.exists() and not s.SETUP_CERT.exists()
@@ -721,7 +721,7 @@ def test_prepare_writes_the_facts_and_the_setup_site(tmp_path, monkeypatch):
     assert (mod.NGINX / "sites-available" / "suveryn").read_text() == "# the real site"
 
 
-@pytest.mark.parametrize("site", ["test", "on-premise"])
+@pytest.mark.parametrize("site", ["test", "on-premises"])
 def test_the_setup_site_adds_sites_enabled_on_a_test_site_only(site, tmp_path, monkeypatch):
     """suveryn-tracker#225: on a test site (the Pod) provision adds a missing sites-enabled/ line to nginx.conf;
     on an office's appliance it stops instead."""
@@ -736,6 +736,17 @@ def test_the_setup_site_adds_sites_enabled_on_a_test_site_only(site, tmp_path, m
     monkeypatch.setattr(mod, "run", lambda *a, **k: (0, ""))
     mod.nginx_setup_site("notary-ghent.local")
     assert asked == [site == "test"]
+
+
+@pytest.mark.parametrize("site", [None, "test"])
+def test_provisioning_knows_the_site_the_setup_says(site, tmp_path, monkeypatch):
+    """The setup hands its SITE to suveryn-provision, which has its own list of choices: a word that list doesn't
+    have is refused before --help is shown, and every web setup would stop there."""
+    monkeypatch.delenv("SUVERYN_SETUP_SITE", raising=False)  # load() leaves another test's behind
+    mod = load(tmp_path, **({"SUVERYN_SETUP_SITE": site} if site else {}))  # None: the setup's own default
+    r = subprocess.run([sys.executable, str(HERE.parent / "provision" / "suveryn-provision"), "first-boot",
+                        "--site", mod.SITE, "--help"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
 
 def test_on_the_read_only_system_the_site_goes_to_the_data_partition(tmp_path, monkeypatch):

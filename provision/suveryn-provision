@@ -2,7 +2,7 @@
 """Provision a sūveryn appliance: install and wire up every runtime service suveryn-core needs.
 
     sudo provision/suveryn-provision install --public-url https://suveryn.office.example \\
-         --network-mode air-gapped --site on-premise
+         --network-mode air-gapped --site on-premises
     sudo provision/suveryn-provision verify          # check every service, end to end
     sudo provision/suveryn-provision services start  # start the services (also without systemd)
 
@@ -411,7 +411,7 @@ def gpu_verdict(names: list[str], site: str | None) -> tuple[bool, str]:
     if not geforce:
         return True, f"GPU: {', '.join(names)}: a datacenter-class card, no site restriction"
     card = ", ".join(geforce)
-    if site == "on-premise":
+    if site == "on-premises":
         return True, (f"GPU: {card} is a GeForce card. Confirmed: an on-premises office installation, which "
                       "NVIDIA's GeForce driver licence allows")
     if site == "test":
@@ -421,7 +421,7 @@ def gpu_verdict(names: list[str], site: str | None) -> tuple[bool, str]:
     if site == "datacenter":
         return False, (f"GPU: {card} is a GeForce card, and NVIDIA's GeForce driver licence forbids datacenter "
                        "deployment. A hosted or datacenter installation needs a datacenter-class GPU")
-    return False, (f"GPU: {card} is a GeForce card. Say where this machine runs: --site on-premise (the office's "
+    return False, (f"GPU: {card} is a GeForce card. Say where this machine runs: --site on-premises (the office's "
                    "own premises), --site datacenter (refused for GeForce) or --site test (development only)")
 
 
@@ -2251,7 +2251,7 @@ def main() -> None:
                        help="the installation's network mode once in use (asked when omitted on a console)")
         p.add_argument("--outbound", choices=["approved", "all"],
                        help="connected only: approved destinations only (the default) or all outgoing traffic")
-        p.add_argument("--site", choices=["on-premise", "datacenter", "test"],
+        p.add_argument("--site", choices=["on-premises", "datacenter", "test"],
                        help="where this machine runs; required with a GeForce card")
         p.add_argument("--cases-access", choices=["members", "office"],
                        help="who sees a new case by default: its members only (the default, fail closed), or everyone "

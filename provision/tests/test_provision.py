@@ -29,7 +29,7 @@ with_core = pytest.mark.skipif(not (CORE / "models" / "scripts" / "presets.py").
 
 
 @pytest.mark.parametrize(("site", "may", "says"), [
-    ("on-premise", True, "on-premises office installation"),
+    ("on-premises", True, "on-premises office installation"),
     ("test", True, "TEST or development machine"),
     ("datacenter", False, "forbids datacenter deployment"),
     (None, False, "Say where this machine runs"),
@@ -42,7 +42,7 @@ def test_a_geforce_card_needs_the_site_said_and_never_runs_in_a_datacenter(site,
 def test_a_datacenter_card_has_no_site_restriction_and_no_gpu_stops():
     assert p.gpu_verdict(["NVIDIA RTX 6000 Ada Generation"], None)[0] is True
     assert p.gpu_verdict(["NVIDIA L40S"], "datacenter")[0] is True
-    assert p.gpu_verdict([], "on-premise") == (False, "no NVIDIA GPU found (nvidia-smi); llama-server and Docling need one")
+    assert p.gpu_verdict([], "on-premises") == (False, "no NVIDIA GPU found (nvidia-smi); llama-server and Docling need one")
 
 
 QWEN = {"models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B", "role": "llm", "default": True, "gpu_memory_mib": 26624},
