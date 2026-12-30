@@ -47,7 +47,7 @@
   "c2_help": "The appliance needs an NVIDIA graphics card for the language models, and a TPM 2.0 chip that unlocks the encrypted disk at every start. Everything on the disk you choose is erased.",
   "c2_check": "Hardware check",
   "c2_graphics": "Graphics",
-  "c2_geforce": "GeForce cards are licensed for on-premise office use only.",
+  "c2_geforce": "GeForce cards are licensed for on-premises office use only.",
   "c2_gpu_memory_low": "{model}, the default model, needs {need} GB on one card.",
   "c2_gpu_memory_unchecked": "Its memory isn't checked: this system doesn't say what the default model needs.",
   "c2_no_gpu": "no NVIDIA graphics card found",
