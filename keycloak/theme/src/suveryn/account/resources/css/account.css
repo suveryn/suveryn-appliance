@@ -3,7 +3,7 @@
  * (PatternFly 5). Only brand variables and a few components are changed. Text on the accent orange
  * is always ink, never white; links use the brand's accent-ink, which meets 4.5:1 measured from OKLCH
  * lightness, where the accent itself only reaches 2.9:1. Fonts are bundled (fonts/), nothing is loaded
- * from the internet. Colours are suveryn-brand's tokens v3.4, with what each colour means: orange for
+ * from the internet. Colours are suveryn-brand's tokens v3.9, with what each colour means: orange for
  * acting only (buttons that act, links), teal for a system status only (the focus ring, a success's
  * check), ink for everything else, the menu's current item, a choice's dot, required marks, warnings and
  * errors included.
@@ -15,14 +15,35 @@
   color-scheme: light;
   --pf-v5-global--FontFamily--text: "Inter", system-ui, sans-serif;
   --pf-v5-global--FontFamily--heading: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --suv-text: oklch(0.0900 0.0140 258.00);       /* ink. PatternFly's own Color--100 turns white in the masthead and the sidebar */
   --suv-teal: oklch(0.7900 0.1250 188.40);       /* brand teal: the focus glow's hue; never text */
   --pf-v5-global--Color--100: oklch(0.0900 0.0140 258.00);
-  --pf-v5-global--Color--200: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62);
-  --pf-v5-global--BorderColor--100: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12);
+  --pf-v5-global--Color--200: oklch(from var(--suv-text) l c h / 0.62);
+  --pf-v5-global--BorderColor--100: oklch(from var(--suv-text) l c h / 0.12);
   --pf-v5-global--primary-color--100: oklch(0.6770 0.2010 34.60);
   --pf-v5-global--primary-color--200: oklch(0.6170 0.2010 34.60);
   --pf-v5-global--link--Color: oklch(0.5270 0.1867 34.60);        /* brand accent-ink: 4.5:1 by OKLCH lightness */
-  --pf-v5-global--link--Color--hover: oklch(0.4770 0.1690 34.60);
+  --pf-v5-global--link--Color--hover: oklch(0.0900 0.0140 258.00);
+  /* PatternFly's own palette and scale, for whatever has no rule of its own below: the brand's greys, text styles
+     (tokens v3.2) and depth (v3.8), so no PatternFly red, green, blue or grey is left */
+  --suv-line: oklch(from var(--suv-text) l c h / 0.12);
+  --suv-text-dim: oklch(from var(--suv-text) l c h / 0.62);
+  --suv-surface-alt: oklch(0.9550 0.0040 258.00);
+  --suv-focus-ring: 0 0 0 1px oklch(0.6400 0.1100 188.40), 0 0 0 4px oklch(from var(--suv-teal) l c h / 0.15);
+  --suv-focus-ring-inset: inset 0 0 0 1px oklch(0.6400 0.1100 188.40), inset 0 0 0 4px oklch(from var(--suv-teal) l c h / 0.15);
+  --suv-focus-ring-gap: 0 0 0 2px oklch(1.0000 0.0000 258.00), 0 0 0 3px oklch(0.6400 0.1100 188.40), 0 0 0 6px oklch(from var(--suv-teal) l c h / 0.15);
+  --suv-shadow-overlay: 0 2px 4px oklch(from var(--suv-text) l c h / 0.06), 0 12px 32px oklch(from var(--suv-text) l c h / 0.14);
+  --suv-shadow-dialog: 0 4px 8px oklch(from var(--suv-text) l c h / 0.06), 0 20px 56px oklch(from var(--suv-text) l c h / 0.22);
+  --pf-v5-global--Color--dark-100: oklch(0.0900 0.0140 258.00); --pf-v5-global--Color--dark-200: var(--suv-text-dim);
+  --pf-v5-global--BackgroundColor--100: oklch(1.0000 0.0000 258.00); --pf-v5-global--BackgroundColor--light-100: oklch(1.0000 0.0000 258.00);
+  --pf-v5-global--BackgroundColor--200: oklch(0.9800 0.0020 258.00); --pf-v5-global--BackgroundColor--light-300: oklch(0.9800 0.0020 258.00);
+  --pf-v5-global--BorderColor--200: var(--suv-line); --pf-v5-global--BorderColor--300: var(--suv-line);
+  --pf-v5-global--active-color--100: oklch(0.0900 0.0140 258.00); --pf-v5-global--active-color--400: transparent;
+  --pf-v5-global--danger-color--100: oklch(0.0900 0.0140 258.00); --pf-v5-global--warning-color--100: oklch(0.0900 0.0140 258.00); --pf-v5-global--info-color--100: var(--suv-text-dim);
+  --pf-v5-global--success-color--100: oklch(0.5200 0.0903 188.40);
+  --pf-v5-global--FontSize--xs: 12px; --pf-v5-global--FontSize--sm: 13.5px; --pf-v5-global--FontSize--md: 15px;
+  --pf-v5-global--FontSize--lg: 15px; --pf-v5-global--FontSize--xl: 18px; --pf-v5-global--FontSize--2xl: 22px;
+  --pf-v5-global--LineHeight--md: 1.6; --pf-v5-global--FontWeight--bold: 600;
   --pf-v5-global--BorderRadius--sm: 6px;
   --pf-v5-c-button--m-primary--BackgroundColor: oklch(0.6770 0.2010 34.60);
   --pf-v5-c-button--m-primary--Color: oklch(0.0900 0.0140 258.00);
@@ -36,10 +57,10 @@
 }
 body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 258.00); background: oklch(1.0000 0.0000 258.00); }
 .pf-v5-c-button.pf-m-primary, .pf-v5-c-button.pf-m-primary:hover, .pf-v5-c-button.pf-m-primary:focus { color: oklch(0.0900 0.0140 258.00); }
-.pf-v5-c-masthead { --pf-v5-c-masthead--BackgroundColor: oklch(1.0000 0.0000 258.00); border-bottom: 1px solid oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); }
+.pf-v5-c-masthead { --pf-v5-c-masthead--BackgroundColor: oklch(1.0000 0.0000 258.00); border-bottom: 1px solid oklch(from var(--suv-text) l c h / 0.12); }
 .pf-v5-c-masthead .pf-v5-c-brand, .pf-v5-c-masthead__brand img { height: 32px; width: auto; }
 .pf-v5-c-masthead .pf-v5-c-button.pf-m-plain, .pf-v5-c-masthead .pf-v5-c-menu-toggle { color: oklch(0.0900 0.0140 258.00); }
-.pf-v5-c-page__sidebar { --pf-v5-c-page__sidebar--BackgroundColor: oklch(0.9800 0.0020 258.00); border-right: 1px solid oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); }
+.pf-v5-c-page__sidebar { --pf-v5-c-page__sidebar--BackgroundColor: oklch(0.9800 0.0020 258.00); border-right: 1px solid oklch(from var(--suv-text) l c h / 0.12); }
 .pf-v5-c-nav {
   --pf-v5-c-nav__link--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-nav__link--hover--Color: oklch(0.0900 0.0140 258.00);
   --pf-v5-c-nav__link--BackgroundColor: transparent; --pf-v5-c-nav__link--hover--BackgroundColor: oklch(0.9550 0.0040 258.00);
@@ -48,7 +69,8 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
 }
 /* PatternFly's sidebar is dark by default: keep the selected and hovered item light, with ink text */
 .pf-v5-c-nav__link.pf-m-current, .pf-v5-c-nav__link.pf-m-current:hover { background-color: oklch(0.9550 0.0040 258.00); color: oklch(0.0900 0.0140 258.00); font-weight: 600; }
-.pf-v5-c-nav__link:hover { background-color: oklch(0.9550 0.0040 258.00); color: oklch(0.0900 0.0140 258.00); }
+/* PatternFly keeps the dark grey on the item that was clicked last, or that the Tab key is on */
+.pf-v5-c-nav__link:is(:hover, :focus, :active) { background-color: oklch(0.9550 0.0040 258.00); color: oklch(0.0900 0.0140 258.00); }
 .pf-v5-c-form-control:focus-within { --pf-v5-c-form-control--after--BorderBottomColor: oklch(0.6400 0.1100 188.40); }
 .pf-v5-c-card { border-radius: 14px; }
 
@@ -61,24 +83,24 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
   --pf-v5-c-form-control--PaddingTop: 11px; --pf-v5-c-form-control--PaddingBottom: 11px;
   --pf-v5-c-form-control--PaddingLeft: 14px; --pf-v5-c-form-control--PaddingRight: 14px;
   --pf-v5-c-form-control--BorderRadius: 6px;
-  --pf-v5-c-form-control--before--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12);
+  --pf-v5-c-form-control--before--BorderColor: oklch(from var(--suv-text) l c h / 0.12);
   --pf-v5-c-form-control--after--BorderColor: transparent;
   --pf-v5-c-form-control--hover--after--BorderBottomColor: transparent;
   --pf-v5-c-form-control--focus--after--BorderBottomColor: transparent;
   border-radius: 6px; font-size: 15px; min-height: 44px;
 }
 .pf-v5-c-form-control > :is(input, select, textarea) { line-height: 20px; }
-.pf-v5-c-form-control::before { border: 1px solid oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); border-radius: 6px; }
+.pf-v5-c-form-control::before { border: 1px solid oklch(from var(--suv-text) l c h / 0.12); border-radius: 6px; }
 .pf-v5-c-form-control::after { display: none; }
 .pf-v5-c-form-control:focus-within::before { border-color: oklch(0.6400 0.1100 188.40); box-shadow: 0 0 0 3px oklch(from var(--suv-teal) l c h / 0.15); }
-.pf-v5-c-form-control > :is(input, select, textarea):focus { outline: none; }
-.pf-v5-c-form-control.pf-m-disabled { background: oklch(0.9550 0.0040 258.00); color: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62); }
+.pf-v5-c-form-control > :is(input, select, textarea):focus { outline: 2px solid transparent; }
+.pf-v5-c-form-control.pf-m-disabled { background: oklch(0.9550 0.0040 258.00); color: oklch(from var(--suv-text) l c h / 0.62); }
 
 /* a select in a form is a menu toggle: the same as a field */
 .pf-v5-c-form .pf-v5-c-menu-toggle {
   min-height: 44px; padding: 11px 14px; font-size: 15px; line-height: 20px; border-radius: 6px; background: oklch(1.0000 0.0000 258.00);
 }
-:is(.pf-v5-c-form, .pf-v5-c-masthead) .pf-v5-c-menu-toggle:not(.pf-m-plain)::before { border: 1px solid oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); border-radius: 6px; }
+:is(.pf-v5-c-form, .pf-v5-c-masthead) .pf-v5-c-menu-toggle:not(.pf-m-plain)::before { border: 1px solid oklch(from var(--suv-text) l c h / 0.12); border-radius: 6px; }
 :is(.pf-v5-c-form, .pf-v5-c-masthead) .pf-v5-c-menu-toggle:not(.pf-m-plain)::after { display: none; }
 :is(.pf-v5-c-form, .pf-v5-c-masthead) .pf-v5-c-menu-toggle:not(.pf-m-plain):focus-visible::before { border-color: oklch(0.6400 0.1100 188.40); box-shadow: 0 0 0 3px oklch(from var(--suv-teal) l c h / 0.15); }
 /* the user menu in the masthead: small, as the sign-in's language menu */
@@ -102,7 +124,7 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
 .pf-v5-c-helper-text__item.pf-m-error, .pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text,
 .pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-icon { color: oklch(0.0900 0.0140 258.00); }
 
-/* notices and toasts: the brand's one notice box (surface-alt, a line border, 10px corners, ink text),
+/* notices and toasts: the brand's one notice box (surface-alt, a line border, 8px corners, ink text),
    not PatternFly's coloured alerts; the icon carries the meaning: ink for warnings and errors, a
    teal-ink check for a success (a good system status), quiet for information */
 .pf-v5-c-alert {
@@ -112,8 +134,8 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
   --pf-v5-c-alert--m-warning__title--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-alert--m-info__title--Color: oklch(0.0900 0.0140 258.00);
   --pf-v5-c-alert--m-success__icon--Color: oklch(0.5200 0.0903 188.40);
   --pf-v5-c-alert--m-danger__icon--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-alert--m-warning__icon--Color: oklch(0.0900 0.0140 258.00);
-  --pf-v5-c-alert--m-info__icon--Color: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62);
-  background: oklch(0.9550 0.0040 258.00); border: 1px solid oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); border-radius: 10px; box-shadow: none;
+  --pf-v5-c-alert--m-info__icon--Color: oklch(from var(--suv-text) l c h / 0.62);
+  background: oklch(0.9550 0.0040 258.00); border: 1px solid oklch(from var(--suv-text) l c h / 0.12); border-radius: 8px; box-shadow: none;
 }
 .pf-v5-c-alert::before { display: none; }
 
@@ -129,8 +151,8 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
 
 /* the sidebar's dividers: the hairline, not the dark line of PatternFly's dark sidebar (#3c3f42, on
    the links' ::before) */
-.pf-v5-c-nav { --pf-v5-c-nav__link--before--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); --pf-v5-c-nav__item--before--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); }
-.pf-v5-c-nav__link::before, .pf-v5-c-nav__item::before, .pf-v5-c-nav__item.pf-m-expandable::before { border-color: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); }
+.pf-v5-c-nav { --pf-v5-c-nav__link--before--BorderColor: oklch(from var(--suv-text) l c h / 0.12); --pf-v5-c-nav__item--before--BorderColor: oklch(from var(--suv-text) l c h / 0.12); }
+.pf-v5-c-nav__link::before, .pf-v5-c-nav__item::before, .pf-v5-c-nav__item.pf-m-expandable::before { border-color: oklch(from var(--suv-text) l c h / 0.12); }
 /* Cancel is a quiet control, so ink like a secondary button; other link buttons act and stay orange
    (below). And the page's "Jump to section" list is navigation: its current item's bar is ink. */
 #cancel-btn.pf-v5-c-button.pf-m-link, #cancel-btn.pf-v5-c-button.pf-m-link:hover {
@@ -156,18 +178,84 @@ body { font-family: "Inter", system-ui, sans-serif; color: oklch(0.0900 0.0140 2
 /* Link and secondary buttons in the brand's colours, set on the buttons themselves: PatternFly's own
    blue (#0066cc) came back on some pages, its variables being set again after this stylesheet. */
 .pf-v5-c-button.pf-m-link {
-  --pf-v5-c-button--m-link--Color: oklch(0.5270 0.1867 34.60); --pf-v5-c-button--m-link--hover--Color: oklch(0.4770 0.1690 34.60);
-  --pf-v5-c-button--m-link--focus--Color: oklch(0.4770 0.1690 34.60); --pf-v5-c-button--m-link--active--Color: oklch(0.4770 0.1690 34.60);
+  --pf-v5-c-button--m-link--Color: oklch(0.5270 0.1867 34.60); --pf-v5-c-button--m-link--hover--Color: oklch(0.0900 0.0140 258.00);
+  --pf-v5-c-button--m-link--focus--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-button--m-link--active--Color: oklch(0.0900 0.0140 258.00);
   color: oklch(0.5270 0.1867 34.60);
 }
-.pf-v5-c-button.pf-m-link:hover { color: oklch(0.4770 0.1690 34.60); }
+.pf-v5-c-button.pf-m-link:hover { color: oklch(0.0900 0.0140 258.00); }
 .pf-v5-c-button.pf-m-secondary {
   --pf-v5-c-button--m-secondary--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-button--m-secondary--hover--Color: oklch(0.0900 0.0140 258.00);
   --pf-v5-c-button--m-secondary--focus--Color: oklch(0.0900 0.0140 258.00); --pf-v5-c-button--m-secondary--active--Color: oklch(0.0900 0.0140 258.00);
-  --pf-v5-c-button--m-secondary--after--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12);
-  --pf-v5-c-button--m-secondary--hover--after--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62);
-  --pf-v5-c-button--m-secondary--focus--after--BorderColor: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62);
+  --pf-v5-c-button--m-secondary--after--BorderColor: oklch(from var(--suv-text) l c h / 0.12);
+  --pf-v5-c-button--m-secondary--hover--after--BorderColor: oklch(from var(--suv-text) l c h / 0.62);
+  --pf-v5-c-button--m-secondary--focus--after--BorderColor: oklch(from var(--suv-text) l c h / 0.62);
   color: oklch(0.0900 0.0140 258.00);
 }
-.pf-v5-c-button.pf-m-secondary::after { border-color: oklch(from var(--pf-v5-global--Color--100) l c h / 0.12); }
-.pf-v5-c-button.pf-m-secondary:hover::after { border-color: oklch(from var(--pf-v5-global--Color--100) l c h / 0.62); }
+.pf-v5-c-button.pf-m-secondary::after { border-color: oklch(from var(--suv-text) l c h / 0.12); }
+.pf-v5-c-button.pf-m-secondary:hover::after { border-color: oklch(from var(--suv-text) l c h / 0.62); }
+
+/* ---------------------------------------------------------------- text, menus, dialogs and focus, as the chat UI
+   (suveryn-tracker#435; suveryn-core packages/chat-ui/src/ui/ui.css). `body` before a selector because Keycloak loads
+   a page's own styles after this stylesheet: at the same strength PatternFly's would win. */
+
+/* the brand's text styles: title 22, subtitle 18, h3 15, body 15, body-sm 13.5, ui-sm 13, caption 12, label 11 */
+body { font-size: 15px; line-height: 1.6; }
+body .pf-v5-c-title.pf-m-2xl { font-size: 22px; line-height: 1.2; font-weight: 600; }
+body .pf-v5-c-title.pf-m-xl { font-size: 18px; line-height: 1.3; font-weight: 600; }
+body .cred-title { font-size: 15px; line-height: 1.3; font-weight: 600; }
+body :is(.pf-v5-c-nav__link, .pf-v5-c-nav__subnav .pf-v5-c-nav__link) { font-size: 13.5px; line-height: 1.55; }
+body :is(.pf-v5-c-jump-links__label, .pf-v5-c-jump-links__link-text) { font-size: 13.5px; line-height: 1.55; }
+body :is(.pf-v5-c-data-list, .pf-v5-c-description-list__text) { font-size: 13.5px; line-height: 1.55; }
+body .pf-v5-c-data-list { border-color: var(--suv-line); border-top-width: 1px; }
+body .pf-v5-c-data-list__item { border-color: var(--suv-line); border-bottom-width: 1px; }  /* on a phone PatternFly draws bars of 8px */
+body :is(strong, .pf-v5-c-description-list__term) { font-weight: 600; }
+body .pf-v5-c-form__label-required { font-size: 13.5px; }
+body .pf-v5-c-helper-text__item-text { font-size: 13px; line-height: 1.5; }
+body .pf-v5-c-alert__title { font-size: 13.5px; line-height: 1.55; font-weight: 500; }
+
+/* a label (*Current session*): a fact, not a system status, so ink on surface-alt */
+body .pf-v5-c-label {
+  --pf-v5-c-label--BackgroundColor: var(--suv-surface-alt); --pf-v5-c-label__content--before--BorderColor: transparent;
+  --pf-v5-c-label__content--before--BorderWidth: 0;
+  background-color: var(--suv-surface-alt); font-size: 12px; line-height: 1.5;
+}
+body .pf-v5-c-label :is(.pf-v5-c-label__content, .pf-v5-c-label__text, .pf-v5-c-label__icon) { color: oklch(0.0900 0.0140 258.00); }
+body .pf-v5-c-label .pf-v5-c-label__content::before { border-width: 0; }
+
+/* menus: a line, 10px corners and the overlay's shadow; an item 6px, grey under the pointer */
+body .pf-v5-c-menu {
+  background: oklch(1.0000 0.0000 258.00); border: 1px solid var(--suv-line); border-radius: 10px; box-shadow: var(--suv-shadow-overlay); padding: 8px;
+}
+body .pf-v5-c-menu :is(.pf-v5-c-menu__content, .pf-v5-c-menu__list) { padding-top: 0; padding-bottom: 0; }
+body .pf-v5-c-masthead .pf-v5-c-menu-toggle.pf-m-plain { color: oklch(0.0900 0.0140 258.00); }  /* the phone's menu button: light grey on white */
+body .pf-v5-c-menu__list-item { border-radius: 6px; background: transparent; }
+body .pf-v5-c-menu__item { padding: 8px; border-radius: 6px; font-size: 13px; line-height: 1.5; color: oklch(0.0900 0.0140 258.00); }
+body .pf-v5-c-menu__item:is(:hover, :focus) { background: var(--suv-surface-alt); }
+
+/* a dialog: as the chat UI's (board D01): no line, only its shadow; the border shows in Windows high contrast */
+body .pf-v5-c-backdrop { background-color: oklch(from var(--suv-text) l c h / 0.32); }
+body .pf-v5-c-modal-box {
+  max-width: min(540px, calc(100% - 32px)); border: 1px solid transparent; border-radius: 14px; background: oklch(1.0000 0.0000 258.00); box-shadow: var(--suv-shadow-dialog);
+}
+body .pf-v5-c-modal-box__title { font-size: 22px; line-height: 1.2; font-weight: 600; }
+body .pf-v5-c-modal-box__title-icon { color: oklch(0.0900 0.0140 258.00); }  /* an error is told by its icon and words */
+body .pf-v5-c-modal-box__body, body .pf-v5-c-modal-box__body :is(p, div, span) { font-size: 13.5px; line-height: 1.55; color: var(--suv-text-dim); }
+
+/* the side menu on a narrow screen slides over the page: a drawer, so the dialog's shadow */
+@media (max-width: 1199px) { body .pf-v5-c-page__sidebar.pf-m-expanded { box-shadow: var(--suv-shadow-dialog); } }
+
+/* one focus look: the teal line and its glow, as every control in the chat UI. The outline is there but transparent:
+   Windows high contrast draws no shadows and gives every outline a colour. */
+body :focus-visible { outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--suv-focus-ring); border-radius: 6px; }
+body a:not(.pf-v5-c-button, .pf-v5-c-nav__link, .pf-v5-c-menu__item):focus-visible { border-radius: 2px; }
+/* inside a list that would cut the ring off */
+body :is(.pf-v5-c-nav__link, .pf-v5-c-menu__item):focus-visible { outline-offset: -2px; box-shadow: var(--suv-focus-ring-inset); }
+body .pf-v5-c-nav__link:focus-visible { border-radius: 0; }
+body .pf-v5-c-form__group.pf-m-action { overflow: visible; }  /* PatternFly's hides the ring above and under Save and Cancel */
+/* on the orange: a 2px gap first */
+body .pf-v5-c-button:is(.pf-m-primary, .pf-m-danger):focus-visible { box-shadow: var(--suv-focus-ring-gap); }
+/* a field and a menu's button draw the look on their own border (above) */
+body .pf-v5-c-form-control > :is(input, select, textarea):focus-visible,
+body .pf-v5-c-menu-toggle:not(.pf-m-plain):focus-visible { box-shadow: none; }
+body .pf-v5-c-button.pf-m-secondary:focus-visible { box-shadow: 0 0 0 3px oklch(from var(--suv-teal) l c h / 0.15); }
+body .pf-v5-c-button.pf-m-secondary:focus-visible::after { border: 1px solid oklch(0.6400 0.1100 188.40); }

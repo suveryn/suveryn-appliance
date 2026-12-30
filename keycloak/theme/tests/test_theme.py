@@ -177,7 +177,6 @@ def test_text_contrast_by_oklch():
         (v["--suv-text"], card, 4.5), (v["--suv-text-dim"], card, 4.5), (v["--suv-text-dim"], page, 4.5),
         (v["--suv-text-dimmer"], card, 4.5),
         (v["--suv-accent-ink"], card, 4.5), (v["--suv-accent-ink"], page, 4.5),
-        (v["--suv-accent-ink-hover"], card, 4.5),
         (v["--suv-on-accent"], v["--suv-accent"], 4.5), (v["--suv-on-accent"], v["--suv-accent-hover"], 4.5),
         (v["--suv-teal-ink"], wash, 4.5), (v["--suv-teal-focus"], page, 3.0),
     ]
@@ -235,7 +234,7 @@ def test_notices_are_the_brands_one_notice_box():
     icon carries the meaning: ink for warnings and errors, a teal-ink check for a success."""
     css = (SRC / "login" / "resources" / "css" / "suveryn.css").read_text()
     alert = re.search(r"\.suv-card \.pf-v5-c-alert \{(.*?)\}", css, re.S).group(1)
-    assert "var(--suv-surface-alt)" in alert and "color: var(--suv-text)" in alert and "border-radius: 10px" in alert
+    assert "var(--suv-surface-alt)" in alert and "color: var(--suv-text)" in alert and "border-radius: 8px" in alert
     assert "border-left" not in alert
     signal = re.search(r"\.pf-m-warning \.pf-v5-c-alert__icon,\s*\.suv-card \.pf-v5-c-alert\.pf-m-danger \.pf-v5-c-alert__icon \{(.*?)\}", css, re.S).group(1)
     assert "var(--suv-text)" in signal
@@ -275,7 +274,7 @@ def test_account_console_keeps_orange_for_acting():
     assert f"--pf-v5-c-button--m-danger--BackgroundColor: {accent}" in danger and f"--pf-v5-c-button--m-danger--Color: {ink}" in danger
     alert = re.search(r"\.pf-v5-c-alert \{(.*?)\}", css, re.S).group(1)
     assert "--pf-v5-c-alert--m-success__icon--Color: oklch(0.5200 0.0903 188.40)" in alert  # teal-ink
-    assert f"--pf-v5-c-alert--m-danger__icon--Color: {ink}" in alert and "border-radius: 10px" in alert
+    assert f"--pf-v5-c-alert--m-danger__icon--Color: {ink}" in alert and "border-radius: 8px" in alert
     cancel = re.search(r"#cancel-btn\.pf-v5-c-button\.pf-m-link, [^{]*\{(.*?)\}", css, re.S).group(1)
     assert f"color: {ink}" in cancel  # Cancel is quiet: ink, as a secondary button
     assert f".pf-v5-c-jump-links__item.pf-m-current .pf-v5-c-jump-links__link::before {{ border-color: {ink}; }}" in css
@@ -368,6 +367,82 @@ def test_text_sizes_are_the_brands_type_scale():
         css = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
         sizes = set(re.findall(r"font-size:\s*([0-9.]+px)", css))
         assert sizes <= scale, f"{path.name}: {sorted(sizes - scale)} are not on the type scale"
+
+
+TOKENS = {  # suveryn-brand's light tokens (v3.9) the theme uses, as tokens.json writes them; anything else is a token with an alpha
+    "1.0000 0.0000 258.00", "0.9800 0.0020 258.00", "0.9550 0.0040 258.00", "0.0900 0.0140 258.00",  # bg, surface, surface-alt, ink
+    "0.6770 0.2010 34.60", "0.6170 0.2010 34.60", "0.5270 0.1867 34.60",                             # accent, its hover, accent-ink
+    "0.7900 0.1250 188.40", "0.5200 0.0903 188.40", "0.6400 0.1100 188.40"}                          # teal, teal-ink, focus
+
+
+@pytest.mark.parametrize("path", STYLES, ids=lambda p: p.name)
+def test_every_colour_is_a_brand_token_or_one_with_an_alpha(path):
+    """suveryn-tracker#435: a link's hover had a colour of its own."""
+    css = re.sub(r"/\*.*?\*/|url\(\"data:.*?\"\)", "", path.read_text(encoding="utf-8"), flags=re.S)
+    colours = re.findall(r"oklch\(((?:[^()]|\([^()]*\))*)\)", css)
+    own = {c for c in colours if c not in TOKENS and not re.fullmatch(r"from var\(--[\w-]+\) l c h / 0\.\d+", c)}
+    assert colours and own == set()
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b(?=[^{}]*[;}])|\b(rgba?|hsla?)\(", css)
+
+
+def account_rule(selector: str) -> str:
+    """The declarations of the account console's rule with exactly this selector."""
+    css = re.sub(r"/\*.*?\*/", "", (SRC / "account" / "resources" / "css" / "account.css").read_text(encoding="utf-8"), flags=re.S)
+    found = [body for head, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if " ".join(head.split()) == selector]
+    assert len(found) == 1, (selector, len(found))
+    return " ".join(found[0].split())
+
+
+@pytest.mark.parametrize("selector, style", [
+    ("body .pf-v5-c-title.pf-m-2xl", "font-size: 22px; line-height: 1.2; font-weight: 600;"),   # title
+    ("body .pf-v5-c-title.pf-m-xl", "font-size: 18px; line-height: 1.3; font-weight: 600;"),    # subtitle
+    ("body .cred-title", "font-size: 15px; line-height: 1.3; font-weight: 600;"),               # h3
+    ("body .pf-v5-c-modal-box__title", "font-size: 22px; line-height: 1.2; font-weight: 600;"),
+    ("body .pf-v5-c-alert__title", "font-size: 13.5px; line-height: 1.55; font-weight: 500;"),  # body-sm
+    ("body .pf-v5-c-modal-box__body, body .pf-v5-c-modal-box__body :is(p, div, span)", "font-size: 13.5px; line-height: 1.55; color: var(--suv-text-dim);"),
+    ("body :is(.pf-v5-c-nav__link, .pf-v5-c-nav__subnav .pf-v5-c-nav__link)", "font-size: 13.5px; line-height: 1.55;"),
+    ("body :is(.pf-v5-c-jump-links__label, .pf-v5-c-jump-links__link-text)", "font-size: 13.5px; line-height: 1.55;"),
+    ("body :is(.pf-v5-c-data-list, .pf-v5-c-description-list__text)", "font-size: 13.5px; line-height: 1.55;"),
+    ("body .pf-v5-c-helper-text__item-text", "font-size: 13px; line-height: 1.5;"),             # ui-sm
+])
+def test_account_console_text_is_in_the_brands_styles(selector, style):
+    assert account_rule(selector) == style
+
+
+def test_account_console_takes_the_brands_scale_and_depth_for_whatever_has_no_rule_of_its_own():
+    root = account_rule(":root")
+    for name, size in {"xs": "12px", "sm": "13.5px", "md": "15px", "lg": "15px", "xl": "18px", "2xl": "22px"}.items():
+        assert f"--pf-v5-global--FontSize--{name}: {size};" in root, name
+    assert "font-size: 15px; line-height: 1.6;" in re.sub(r"\s+", " ", (SRC / "account" / "resources" / "css" / "account.css").read_text())
+    ink = "oklch(from var(--suv-text) l c h / "
+    assert f"--suv-shadow-overlay: 0 2px 4px {ink}0.06), 0 12px 32px {ink}0.14);" in root   # tokens v3.8
+    assert f"--suv-shadow-dialog: 0 4px 8px {ink}0.06), 0 20px 56px {ink}0.22);" in root
+
+
+def test_a_link_under_the_pointer_is_ink():
+    login = (SRC / "login" / "resources" / "css" / "suveryn.css").read_text()
+    assert ".suv-body a:hover, .suv-card .pf-v5-c-button.pf-m-link:hover { color: var(--suv-text); }" in login
+    assert account_rule(".pf-v5-c-button.pf-m-link:hover") == "color: oklch(0.0900 0.0140 258.00);"
+    assert "--pf-v5-global--link--Color--hover: oklch(0.0900 0.0140 258.00);" in account_rule(":root")
+
+
+def test_no_line_of_the_account_console_hangs_on_patternflys_own_ink():
+    """PatternFly turns its Color--100 white in the masthead and the sidebar, and the hairlines there with it."""
+    assert "from var(--pf-" not in (SRC / "account" / "resources" / "css" / "account.css").read_text()
+
+
+def test_account_console_menus_dialogs_and_labels_are_the_brands():
+    """suveryn-tracker#435, as the chat UI's: a menu 10px and the overlay's shadow, a dialog 14px and the dialog's
+    shadow with an ink icon, a label ink on surface-alt."""
+    menu = account_rule("body .pf-v5-c-menu")
+    assert "border: 1px solid var(--suv-line); border-radius: 10px; box-shadow: var(--suv-shadow-overlay);" in menu
+    assert "font-size: 13px; line-height: 1.5;" in account_rule("body .pf-v5-c-menu__item")  # ui-sm
+    dialog = account_rule("body .pf-v5-c-modal-box")
+    assert "border: 1px solid transparent; border-radius: 14px;" in dialog and "box-shadow: var(--suv-shadow-dialog);" in dialog
+    assert account_rule("body .pf-v5-c-modal-box__title-icon") == "color: oklch(0.0900 0.0140 258.00);"
+    assert "background-color: var(--suv-surface-alt); font-size: 12px;" in account_rule("body .pf-v5-c-label")
+    label = account_rule("body .pf-v5-c-label :is(.pf-v5-c-label__content, .pf-v5-c-label__text, .pf-v5-c-label__icon)")
+    assert label == "color: oklch(0.0900 0.0140 258.00);"
 
 
 def test_button_groups_follow_the_dialog_pattern():
