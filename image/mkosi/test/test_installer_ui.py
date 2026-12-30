@@ -215,7 +215,7 @@ def test_c2_hardware_and_disks(console):
     c = console()
     to_disks(c)
     s = c.text
-    assert "√ Graphics" in s and "NVIDIA GeForce RTX 5090 · 32 GB" in s and "licensed for on-premise office use" in s
+    assert "√ Graphics" in s and "NVIDIA GeForce RTX 5090 · 32 GB" in s and "licensed for on-premises office use" in s
     assert "√ Processor" in s and "16 cores" in s and "√ Security" in s and "TPM 2.0" in s
     assert "! Memory" in s and "Recommended: 64 GB" in s and "You can continue" in s
     assert "(*) nvme0n1" in s and "Samsung 990 PRO" in s and "2.0 TB" in s

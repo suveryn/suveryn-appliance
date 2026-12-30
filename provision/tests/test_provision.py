@@ -29,7 +29,7 @@ with_core = pytest.mark.skipif(not (CORE / "models" / "scripts" / "presets.py").
 
 
 @pytest.mark.parametrize(("site", "may", "says"), [
-    ("on-premise", True, "on-premise office installation"),
+    ("on-premise", True, "on-premises office installation"),
     ("test", True, "TEST or development machine"),
     ("datacenter", False, "forbids datacenter deployment"),
     (None, False, "Say where this machine runs"),

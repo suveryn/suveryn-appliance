@@ -404,7 +404,7 @@ def gpu_memory_verdict(cards: list[tuple[str, int | None]], model: str, need: in
 
 
 def gpu_verdict(names: list[str], site: str | None) -> tuple[bool, str]:
-    """(may continue, message). GeForce cards: on-premise only (NVIDIA GeForce driver licence)."""
+    """(may continue, message). GeForce cards: on-premises only (NVIDIA GeForce driver licence)."""
     if not names:
         return False, "no NVIDIA GPU found (nvidia-smi); llama-server and Docling need one"
     geforce = [n for n in names if "geforce" in n.lower() or "titan" in n.lower()]
@@ -412,7 +412,7 @@ def gpu_verdict(names: list[str], site: str | None) -> tuple[bool, str]:
         return True, f"GPU: {', '.join(names)}: a datacenter-class card, no site restriction"
     card = ", ".join(geforce)
     if site == "on-premise":
-        return True, (f"GPU: {card} is a GeForce card. Confirmed: an on-premise office installation, which "
+        return True, (f"GPU: {card} is a GeForce card. Confirmed: an on-premises office installation, which "
                       "NVIDIA's GeForce driver licence allows")
     if site == "test":
         return True, (f"GPU: {card} is a GeForce card. This is a TEST or development machine, not a customer "
