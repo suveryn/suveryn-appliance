@@ -1,5 +1,5 @@
 """What the sign-in's fields do in a browser: one focus ring on the password box (suveryn-tracker#306), and the
-two-step code in its boxes (suveryn-tracker#424).
+two-step code in its boxes (suveryn-tracker#424). And the one focus look of every control, on the account console too.
 
 Needs Playwright with its Chromium (uv run --with pytest --with playwright ...; playwright install chromium) and
 skips without; CI's theme-focus job sets SUVERYN_REQUIRE_BROWSER, so it fails there rather than skip. The
@@ -28,7 +28,7 @@ LOOK = """() => { const s = (q, pseudo) => getComputedStyle(document.querySelect
   return { box: s('.pf-v5-c-input-group').boxShadow !== 'none',
            field: s('.pf-v5-c-form-control', '::before').borderTopColor === focus,
            edge: s('.pf-m-control', '::after').borderTopColor === focus,
-           button: s('.pf-m-control').outlineStyle !== 'none' }; }"""
+           button: s('.pf-m-control').boxShadow !== 'none' }; }"""
 RESTING = {"box": False, "field": False, "edge": False, "button": False}
 
 
@@ -77,6 +77,58 @@ def test_the_box_rings_for_the_field_and_the_button_rings_alone(page):
     page.keyboard.press("Tab")  # the show-password button: its own ring, the box as without focus
     assert page.evaluate("document.activeElement.className").endswith("pf-m-control")
     assert page.evaluate(LOOK) == {**RESTING, "button": True}
+
+
+# ---- one focus look (suveryn-tracker#435): the teal line and its glow; the browser's own line only as a transparent
+# outline, which Windows high contrast draws
+ACCOUNT_CSS = RESOURCES.parents[1] / "account" / "resources" / "css" / "account.css"
+# PatternFly's own rules that fought the theme's, as Keycloak 26.8.2 ships them (keycloak-account-ui, assets/main-*.css; MIT):
+# without them these tests passed while a clicked menu item was dark grey, a link orange and Save's ring cut off
+PATTERNFLY = """
+button, select, input { background-color: transparent; }
+.pf-v5-c-form-control::before, .pf-v5-c-menu-toggle::before { content: ""; border: 1px solid; }
+.pf-v5-c-page__sidebar { --pf-v5-global--Color--100: #fff; }
+.pf-v5-c-nav { --pf-v5-c-nav__link--focus--Color: #fff; --pf-v5-c-nav__link--focus--BackgroundColor: #3c3f42; }
+.pf-v5-c-nav__link:focus { color: var(--pf-v5-c-nav__link--focus--Color); background-color: var(--pf-v5-c-nav__link--focus--BackgroundColor); }
+.pf-v5-c-form__group.pf-m-action { overflow: hidden; }
+.pf-v5-c-button { --pf-v5-c-button--m-secondary--focus--after--BorderColor: var(--pf-v5-global--primary-color--100); }
+.pf-v5-c-button.pf-m-secondary { --pf-v5-c-button--after--BorderColor: var(--pf-v5-c-button--m-secondary--after--BorderColor); }
+.pf-v5-c-button.pf-m-secondary:focus { --pf-v5-c-button--after--BorderColor: var(--pf-v5-c-button--m-secondary--focus--after--BorderColor); }
+.pf-v5-c-button::after { content: ""; border: 1px solid; border-color: var(--pf-v5-c-button--after--BorderColor); }"""
+FOCUSED = """() => { const e = document.activeElement, of = (n, p) => getComputedStyle(n, p);
+  const as = (c) => { const i = Object.assign(document.createElement('i'), { style: `color: ${c}` }); document.body.append(i);
+                      const v = of(i).color; i.remove(); return v; };
+  const teal = as('oklch(0.6400 0.1100 188.40)'), accent = as('oklch(0.6770 0.2010 34.60)'), o = of(e), r = e.getBoundingClientRect();
+  const drawn = [of(e), of(e, '::before'), of(e, '::after'), of(e.parentElement, '::before')].map((c) => c.boxShadow + ' ' + c.borderTopColor);
+  let whole = true;  // nothing round it cuts the ring off, which reaches 6px at most
+  for (let p = o.boxShadow === 'none' || o.boxShadow.includes('inset') ? null : e.parentElement; p; p = p.parentElement) {
+    const b = p.getBoundingClientRect();
+    if (of(p).overflowY !== 'visible' && (b.top > r.top - 6 || b.bottom < r.bottom + 6)) whole = false; }
+  return { teal: drawn.some((d) => d.includes(teal)), orange: drawn.some((d) => d.includes(accent)), whole,
+           grey: /^rgb/.test(o.backgroundColor) && o.backgroundColor !== 'rgba(0, 0, 0, 0)', outline: o.outlineStyle + ' ' + o.outlineColor }; }"""
+LOOK_ON_FOCUS = {"teal": True, "orange": False, "whole": True, "grey": False, "outline": "solid rgba(0, 0, 0, 0)"}
+LOGIN_PAGE = """<div class="suv-body"><div class="suv-card">
+<div class="pf-v5-c-login__main-header-utilities"><span class="pf-v5-c-form-control"><select><option>English</option></select></span></div>
+<a href="#x">Forgot password?</a><span class="pf-v5-c-input-group__item"><button class="pf-v5-c-button pf-m-control">o</button></span>
+<button class="pf-v5-c-button pf-m-link">Resend</button><a class="pf-v5-c-button pf-m-secondary" href="#x">Back to sign in</a>
+<input type="checkbox"><button class="pf-v5-c-button pf-m-primary">Sign in</button></div></div>"""
+ACCOUNT_PAGE = """<div class="pf-v5-c-masthead"><button class="pf-v5-c-menu-toggle">Anna</button><button class="pf-v5-c-menu-toggle pf-m-plain">:</button></div>
+<div class="pf-v5-c-page__sidebar"><nav class="pf-v5-c-nav"><a class="pf-v5-c-nav__link" href="#x">Applications</a></nav></div>
+<a href="#x">A link</a><button class="pf-v5-c-menu__item">Sign out</button><span class="pf-v5-c-form-control"><input></span>
+<button class="pf-v5-c-button pf-m-link">Refresh</button><button class="pf-v5-c-button pf-m-secondary">Update</button>
+<div class="pf-v5-c-form__group pf-m-action"><button class="pf-v5-c-button pf-m-primary">Save</button>
+<button class="pf-v5-c-button pf-m-danger">Delete</button></div>"""
+
+
+@pytest.mark.parametrize("css, markup, controls", [(CSS, LOGIN_PAGE, 7), (ACCOUNT_CSS, ACCOUNT_PAGE, 10)], ids=["login", "account"])
+def test_every_control_has_the_one_focus_look(browser, css, markup, controls):
+    page = browser.new_page()
+    page.set_content(f"<!doctype html><meta charset=utf-8><style>{PATTERNFLY}{css.read_text(encoding='utf-8')}</style>{markup}")
+    for _ in range(controls):
+        page.keyboard.press("Tab")
+        name = page.evaluate("document.activeElement.outerHTML.slice(0, 80)")
+        assert page.evaluate(FOCUSED) == LOOK_ON_FOCUS, name
+    page.close()
 
 
 # ---- the two-step code (code-field.ftl's markup; PatternFly's border-box, 15px and zero input border stand in)

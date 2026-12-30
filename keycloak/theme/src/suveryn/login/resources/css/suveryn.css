@@ -3,7 +3,7 @@
  * Values from the reviewed login mockup and the Sūveryn Design System. Contrast rule: text on the
  * accent orange is always ink, never white. All text meets 4.5:1 measured the Design
  * System's way, from OKLCH lightness (tests/oklch_contrast.py); the colours are suveryn-brand's
- * tokens (version 3.4, written in OKLCH from the palette's rules): links use accent-ink, the accent's hue at a lower
+ * tokens (version 3.9, written in OKLCH from the palette's rules): links use accent-ink, the accent's hue at a lower
  * lightness. A wash, a glow or a dimmed line is the token's own hue with an alpha
  * (oklch(from var(--suv-…) l c h / alpha)), never a hex or rgba of its own. Text sizes are the brand's
  * type scale (tokens v3.2): body 15, control 14.5, body-sm 13.5, ui-sm 13, label 11, title 22; no others.
@@ -35,11 +35,11 @@
   --suv-accent-hover: oklch(0.6170 0.2010 34.60);
   --suv-on-accent: oklch(0.0900 0.0140 258.00);          /* ink: the only colour allowed on the accent */
   --suv-accent-ink: oklch(0.5270 0.1867 34.60);         /* brand accent-ink: the accent's lightness minus 0.15; 4.5:1 on every light surface */
-  --suv-accent-ink-hover: oklch(0.4770 0.1690 34.60);
   --suv-teal: oklch(0.7900 0.1250 188.40);               /* brand teal: fills and washes only, never text */
   --suv-teal-ink: oklch(0.5200 0.0903 188.40);           /* brand teal-ink: the teal's lightness minus 0.27; 4.5:1 incl. the badge wash */
   --suv-teal-focus: oklch(0.6400 0.1100 188.40);         /* brand focus (tokens v3.7): the teal as a UI boundary, 3:1 on bg and surface */
   --suv-teal-glow: oklch(from var(--suv-teal) l c h / 0.15);
+  --suv-focus-ring: 0 0 0 1px var(--suv-teal-focus), 0 0 0 4px var(--suv-teal-glow);
   --suv-font-body: "Inter", system-ui, sans-serif;
   --suv-font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   color-scheme: light;
@@ -56,7 +56,7 @@
   --pf-v5-global--primary-color--100: var(--suv-accent);
   --pf-v5-global--primary-color--200: var(--suv-accent-hover);
   --pf-v5-global--link--Color: var(--suv-accent-ink);
-  --pf-v5-global--link--Color--hover: var(--suv-accent-ink-hover);
+  --pf-v5-global--link--Color--hover: var(--suv-text);
   --pf-v5-c-login__main--BackgroundColor: var(--suv-card);
   background: var(--suv-bg) !important;
   color: var(--suv-text);
@@ -152,8 +152,7 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
 .suv-card .pf-v5-c-form-control::after { display: none; }
 /* teal focus on the inputs, replacing the browser outline */
 .suv-card .pf-v5-c-form-control:focus-within::before { border-color: var(--suv-teal-focus); box-shadow: 0 0 0 3px oklch(from var(--suv-teal) l c h / 0.15); }
-.suv-card .pf-v5-c-form-control > input:focus,
-.suv-card .pf-v5-c-form-control > input:focus-visible { outline: none; box-shadow: none; }
+.suv-card .pf-v5-c-form-control > :is(input, select):is(:focus, :focus-visible) { outline: 2px solid transparent; box-shadow: none; }
 /* Field errors are ink, as in the chat UI and the web setup: the brand has no red, and orange means
    "act", not "wrong" (tokens v3.4). The field's border is ink and heavier (1.5px); the error is told
    apart by its icon and message, never by colour alone. */
@@ -186,7 +185,8 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
 .suv-card .pf-v5-c-input-group:has(.pf-m-control):has(.pf-v5-c-form-control:focus-within) .pf-v5-c-button.pf-m-control::after { border-color: var(--suv-teal-focus); }
 .suv-card .pf-v5-c-input-group:has(.pf-m-control) .pf-v5-c-form-control:focus-within::before { box-shadow: none; }
 .suv-card .pf-v5-c-input-group__item .pf-v5-c-button.pf-m-control:hover { color: var(--suv-text); }
-.suv-card .pf-v5-c-input-group__item .pf-v5-c-button.pf-m-control:focus-visible { outline: 2px solid var(--suv-teal-focus); outline-offset: -2px; }
+.suv-card .pf-v5-c-input-group__item .pf-v5-c-button.pf-m-control:focus-visible { outline: 2px solid transparent; outline-offset: -2px;
+  box-shadow: inset 0 0 0 1px var(--suv-teal-focus), inset 0 0 0 4px var(--suv-teal-glow); }
 .suv-card .pf-v5-c-input-group__item:has(.pf-m-control) + * ,
 .suv-card .pf-v5-c-input-group__item.pf-m-fill .pf-v5-c-form-control::before { border-radius: 6px 0 0 6px; }
 .suv-icon { display: inline-block; width: 18px; height: 18px; background-color: currentColor;
@@ -279,7 +279,7 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
 .suv-card .pf-v5-c-button.pf-m-primary:hover,
 .suv-card .pf-v5-c-button.pf-m-primary:focus { background-color: var(--suv-accent-hover); color: var(--suv-on-accent); }
 /* on the orange fill: a 2 px gap in bg, the 1 px focus line and the glow, as the chat UI (tokens v3.7) */
-.suv-card .pf-v5-c-button.pf-m-primary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--suv-bg), 0 0 0 3px var(--suv-teal-focus), 0 0 0 6px var(--suv-teal-glow); }
+.suv-card .pf-v5-c-button.pf-m-primary:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 2px var(--suv-bg), 0 0 0 3px var(--suv-teal-focus), 0 0 0 6px var(--suv-teal-glow); }
 .suv-card .pf-v5-c-button.pf-m-secondary {
   --pf-v5-c-button--BorderRadius: 6px;
   --pf-v5-c-button--m-secondary--Color: var(--suv-text);
@@ -293,8 +293,9 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
 }
 /* the field's focus, as every control in the chat UI: the teal line on the outline and a 3 px glow */
 .suv-card .pf-v5-c-button.pf-m-secondary:focus-visible {
-  outline: none; --pf-v5-c-button--m-secondary--after--BorderColor: var(--suv-teal-focus); box-shadow: 0 0 0 3px var(--suv-teal-glow);
+  outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--suv-teal-glow);
 }
+.suv-card .pf-v5-c-button.pf-m-secondary:focus-visible::after { border: 1px solid var(--suv-teal-focus); }  /* PatternFly's own focus line is the accent's orange */
 
 /* Two or more buttons (buttons.ftl, suveryn-tracker#99): one right-aligned row, the way out first and the
    main action last, every button 44 px, as the chat UI's dialogs; on a phone a full-width column in the
@@ -310,10 +311,16 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
 /* a button-shaped link (Back to login) is a button, in ink: not the running text's orange underline */
 .suv-body a.pf-v5-c-button.pf-m-secondary { color: var(--suv-text); text-decoration: none; }
 .suv-body a, .suv-card .pf-v5-c-button.pf-m-link { color: var(--suv-accent-ink); text-decoration: underline; text-underline-offset: 2px; }
-.suv-body a:hover, .suv-card .pf-v5-c-button.pf-m-link:hover { color: var(--suv-accent-ink-hover); }
+.suv-body a:hover, .suv-card .pf-v5-c-button.pf-m-link:hover { color: var(--suv-text); }
+.suv-card input[type="checkbox"] { accent-color: var(--suv-text); }  /* ticked: ink, as the chat UI's, not the browser's blue */
+/* the same focus look on a link and a checkbox ("Sign out from other devices"). The outline is transparent, here and above: Windows high contrast draws no shadows
+   and gives every outline a colour. */
+.suv-body a:not(.pf-v5-c-button):focus-visible, .suv-card .pf-v5-c-button.pf-m-link:focus-visible, .suv-card input[type="checkbox"]:focus-visible {
+  outline: 2px solid transparent; outline-offset: 2px; box-shadow: var(--suv-focus-ring); border-radius: 2px;
+}
 
 /* Notices (wrong password, "you need to change your password", expired page, ...): the brand's one
-   notice box, as the chat UI's (surface-alt, a line border, 10px corners, the icon on the left,
+   notice box, as the chat UI's (surface-alt, a line border, 8px corners, the icon on the left,
    body-sm), instead of PatternFly's amber/red/blue/green banners (suveryn-tracker#2). The icon carries
    the meaning, never the box: warnings and errors an ink triangle or circle, info a quiet icon, a
    success a teal-ink check (a good system status). Text is always ink. Icons are Lucide (see
@@ -325,7 +332,7 @@ html.login-pf, html.login-pf body { background: var(--suv-bg); }
   --pf-v5-c-alert__title--Color: var(--suv-text);
   --pf-v5-c-alert__icon--Color: var(--suv-text-dim);
   background: var(--suv-surface-alt); color: var(--suv-text); box-shadow: none;
-  border: 1px solid var(--suv-line); border-radius: 10px;
+  border: 1px solid var(--suv-line); border-radius: 8px;
   font-family: var(--suv-font-body); font-size: 13.5px; padding: 14px 16px;
 }
 .suv-card .pf-v5-c-alert::before { display: none; }
