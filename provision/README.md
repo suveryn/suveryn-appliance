@@ -9,7 +9,7 @@ takes the services `image/mkosi/prebuild-services` built beforehand (`prebuild -
 
 ```bash
 sudo provision/suveryn-provision install --public-url https://suveryn.office.example \
-     --network-mode connected [--outbound approved|all] --site on-premise [--models-from /media/suveryn-models] \
+     --network-mode connected [--outbound approved|all] --site on-premises [--models-from /media/suveryn-models] \
      [--packs-from ../suveryn-packs]
 sudo provision/suveryn-provision verify            # again later, any time
 sudo provision/suveryn-provision services start    # start | stop | restart | status
@@ -63,7 +63,7 @@ say where the machine runs, and the answer is printed at the top of the output:
 
 | `--site` | GeForce card | Datacenter-class card |
 |---|---|---|
-| `on-premise` | Continues: the office's own premises | Continues |
+| `on-premises` | Continues: the office's own premises | Continues |
 | `datacenter` | **Stops**: a hosted installation needs a datacenter-class GPU | Continues |
 | `test` | Continues, marked `!!` as a test or development machine that must never be delivered from a datacenter | Continues |
 | not given | **Stops** and asks | Continues |
