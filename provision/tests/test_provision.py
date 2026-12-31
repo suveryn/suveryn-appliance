@@ -187,6 +187,29 @@ def test_the_reader_gets_its_variables_through_env_keep_not_preserve_env():
     assert {"libreoffice-writer-nogui", "libreoffice-impress-nogui"} <= set(p.RUNTIME_PACKAGES)
 
 
+def test_the_calculator_runs_in_the_sandbox_as_a_user_of_its_own():
+    """suveryn-tracker#440: its user and folder are in the command, as sudo keeps nothing of the environment for it."""
+    assert "libreoffice-calc-nogui" in p.RUNTIME_PACKAGES
+    assert p.CALCULATOR_WRAPPER.startswith("sudo -n -u suveryn-calculator ") and "--user suveryn-calculator" in p.CALCULATOR_WRAPPER
+    assert f"--work {p.CALCULATOR_WORK}" in p.CALCULATOR_WRAPPER and str(p.CALCULATOR_WORK) != p.READER_SETTINGS["SUVERYN_EXTRACT_WORK_DIR"]
+    assert "suveryn ALL=(suveryn-calculator) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *\n" in p.reader_sudoers()
+    assert "Defaults>suveryn-calculator" not in p.reader_sudoers()
+
+
+@pytest.mark.parametrize("said, wrapper, passed", [("49500\n", True, True), ("49500\n", False, False), ("", True, False), ("4950\n", True, False)])
+def test_verify_makes_a_calculation_and_fails_when_it_cant(monkeypatch, said, wrapper, passed):
+    seen = {}
+
+    def run(command, **how):
+        seen.update(how, command=command)
+        return subprocess.CompletedProcess(command, 0, stdout=said, stderr="NoCalculator: LibreOffice isn't installed here")
+
+    monkeypatch.setattr(p.subprocess, "run", run)
+    ok, detail = p.verify_calculator({"SUVERYN_CALCULATOR_WRAPPER": p.CALCULATOR_WRAPPER} if wrapper else {})
+    assert ok is passed and (said.strip() or "isn't installed") in detail
+    assert seen["command"][:3] == [p.RUNUSER, "-u", "suveryn"] and "spreadsheet" in seen["command"][-1]  # the gateway's user, core's own code
+
+
 def test_a_failure_shows_the_lines_that_name_what_failed():
     """apt's last 600 characters left out which package's set-up failed (found in an image build)."""
     out = "\n".join(["Setting up foo (1.0) ..."] * 200 + ["dpkg: error processing package postgresql-16 (--configure):",
@@ -200,11 +223,45 @@ def test_a_failure_shows_the_lines_that_name_what_failed():
 def test_the_sandbox_boundary_check_flags_every_way_out():
     held = {"uid": 997, "euid": 997, "inet_socket": "EPERM", "inet6_socket": "EPERM", "netlink_socket": "EPERM",
             "read_secret": "EACCES", "ptrace": "EPERM", "setuid_root": "EPERM", "write_root": "EACCES",
-            "unshare": "EPERM", "no_new_privs": "1", "seccomp": "2", "core_limit": 0}
+            "unshare": "EPERM", "read_others": "EACCES", "write_others": "EACCES", "no_new_privs": "1", "seccomp": "2", "core_limit": 0}
     assert p.sandbox_boundary(held, 997) == []
-    leaks = {**held, "uid": 0, "inet_socket": "allowed", "read_secret": "allowed", "seccomp": "0"}
+    leaks = {**held, "uid": 0, "inet_socket": "allowed", "read_secret": "allowed", "write_others": "allowed", "seccomp": "0"}
     found = " ".join(p.sandbox_boundary(leaks, 997))
+    assert "not suveryn-calculator" in " ".join(p.sandbox_boundary(leaks, 997, "suveryn-calculator"))
+    assert "writes in the other user's folder" in found
     assert "uid 0" in found and "inet_socket" in found and "secrets" in found and "seccomp 0" in found
+
+
+def test_verify_says_so_when_the_calculator_or_its_sandbox_fails(monkeypatch, capsys):
+    """verify() itself, everything around it standing in: each failure is a line of its own and fails the whole."""
+    checks = {"verify_calculator": True, "Sandbox boundary": True, "Calculator boundary": True}
+    monkeypatch.setattr(p, "read_env", lambda path: {})
+    monkeypatch.setattr(p, "wait_for", lambda *a, **k: None)
+    monkeypatch.setattr(p, "http", lambda *a, **k: (200, b"{}"))
+    monkeypatch.setattr(p.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, "" if k.get("text") else b"", "" if k.get("text") else b""))
+    for name in ("keycloak_admin", "directory_auth"):
+        monkeypatch.setattr(p, name, lambda *a: None)
+    monkeypatch.setattr(p, "verify_directory", lambda gw: (True, ""))
+    monkeypatch.setattr(p, "verify_proxy", lambda *a: [])
+    monkeypatch.setattr(p, "gateway_settings", lambda gw: {**gw, "FROM_THE_UNIT": "yes"})
+    monkeypatch.setattr(p, "verify_calculator", lambda gw: (checks["verify_calculator"] and gw["FROM_THE_UNIT"] == "yes", "a sum"))
+    monkeypatch.setattr(p, "_boundary", lambda name, *a: (name, checks[name], "a probe"))
+    for name, line in (("verify_calculator", "FAIL Calculator: "), ("Sandbox boundary", "FAIL Sandbox boundary: "), ("Calculator boundary", "FAIL Calculator boundary: ")):
+        checks.update(dict.fromkeys(checks, True))
+        assert line not in (p.verify("https://office.example"), capsys.readouterr().out)[1]
+        checks[name] = False
+        assert p.verify("https://office.example") is False and line in capsys.readouterr().out
+
+
+def test_the_gateway_gets_the_calculators_sandbox_from_its_unit_whatever_backup_was_restored(monkeypatch):
+    """A gateway.env from before the calculator (a restored backup's) has no line for it: LibreOffice would run as the
+    gateway itself. The unit has it, as systemd, the test runner and verify read it."""
+    unit = p.parse_unit(HERE / "systemd" / "suveryn-gateway.service")
+    assert unit["env"]["SUVERYN_CALCULATOR_WRAPPER"] == p.CALCULATOR_WRAPPER and "SUVERYN_CALCULATOR_WRAPPER" not in p.READER_SETTINGS
+    monkeypatch.setattr(p.Path, "exists", lambda path: str(path) == "/usr/lib/systemd/system/suveryn-gateway.service")  # the read-only system's
+    monkeypatch.setattr(p, "parse_unit", lambda path: unit)
+    gw = p.gateway_settings({"SUVERYN_HOST": "127.0.0.1", "SUVERYN_REFERENCES_DIR": "/elsewhere"})
+    assert gw["SUVERYN_CALCULATOR_WRAPPER"] == p.CALCULATOR_WRAPPER and gw["SUVERYN_REFERENCES_DIR"] == "/elsewhere"  # the file's wins
 
 
 def test_a_server_started_without_systemd_never_holds_a_pipe(tmp_path):

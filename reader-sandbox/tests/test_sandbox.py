@@ -22,7 +22,7 @@ import pytest
 HERE = Path(__file__).resolve().parent
 WRAPPER = HERE.parent / "suveryn-reader-sandbox"
 PROBE = HERE / "probe.py"
-USER = "suveryn-reader"
+USER, CALCULATOR = "suveryn-reader", "suveryn-calculator"
 
 pytestmark = pytest.mark.skipif(sys.platform != "linux" or os.geteuid() != 0 or shutil.which("useradd") is None,
                                 reason="needs Linux and root")
@@ -40,11 +40,12 @@ def switch(variable: str) -> bool:
 @pytest.fixture(scope="module")
 def reader():
     subprocess.run(["/usr/bin/python3", "-c", "import seccomp"], check=True)  # python3-seccomp, for the system Python
-    try:
-        pwd.getpwnam(USER)
-    except KeyError:
-        subprocess.run(["useradd", "--system", "--user-group", "--no-create-home", "--shell", "/usr/sbin/nologin", USER],
-                       check=True)
+    for user in (USER, CALCULATOR):
+        try:
+            pwd.getpwnam(user)
+        except KeyError:
+            subprocess.run(["useradd", "--system", "--user-group", "--no-create-home", "--shell", "/usr/sbin/nologin", user],
+                           check=True)
     return pwd.getpwnam(USER)
 
 
@@ -162,6 +163,84 @@ def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothi
         server.server_close()
 
 
+@pytest.fixture
+def calculator(dirs):
+    """The calculator's own folder, and the start of its wrapper command as provisioning writes it."""
+    tmp, _, _ = dirs
+    pw, folder = pwd.getpwnam(CALCULATOR), tmp / "calculator-work"
+    folder.mkdir(mode=0o700)
+    os.chown(folder, pw.pw_uid, pw.pw_gid)
+    return folder, ["/usr/bin/python3", str(WRAPPER), "--user", CALCULATOR, "--work", str(folder)]
+
+
+@pytest.mark.parametrize("started_as", [None, CALCULATOR], ids=["as root", "through sudo -u"])
+def test_the_calculator_runs_as_its_own_user_in_the_same_sandbox(dirs, calculator, started_as):
+    """suveryn-tracker#440. Nothing is said in its environment: sudo keeps nothing for it."""
+    tmp, work, secret = dirs
+    folder, wrapper = calculator
+    r = subprocess.run([*wrapper, "/usr/bin/python3", str(tmp / "probe.py"), str(secret), str(folder), str(work)],
+                       env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, user=started_as)
+    assert r.returncode == 0, r.stderr
+    p = json.loads(r.stdout)
+    assert p["uid"] == p["euid"] == pwd.getpwnam(CALCULATOR).pw_uid and p["home"] == p["tmpdir"] == str(folder)
+    assert p["inet_socket"] == p["inet6_socket"] == p["netlink_socket"] == "EACCES" and p["read_secret"] == "EACCES"
+    assert p["seccomp"] == "2" and p["no_new_privs"] == "1" and p["write_work"] == "allowed"
+    assert p["read_others"] == p["write_others"] == "EACCES"  # nor can it touch what the reader works on
+
+
+def test_core_makes_a_calculation_in_the_sandbox(dirs, calculator):
+    """core's own engine, as the gateway starts it (python -I libreoffice.py, the request on its input). It finds for
+    itself that no network socket can be opened, and only then runs LibreOffice as it is."""
+    core = Path(os.environ.get("SUVERYN_CORE", HERE.parents[2] / "suveryn-core"))
+    engine = core / "packages" / "harness" / "src" / "suveryn_harness" / "libreoffice.py"
+    if not (shutil.which("soffice") and engine.exists()):
+        if switch("SUVERYN_REQUIRE_LIBREOFFICE"):
+            pytest.fail(f"needs LibreOffice Calc and suveryn-core's calculator ({engine})")
+        pytest.skip("needs LibreOffice Calc and a suveryn-core checkout (SUVERYN_CORE)")
+    tmp, _, _ = dirs
+    folder, wrapper = calculator
+    shutil.copy(engine, tmp / "libreoffice.py")
+    (tmp / "libreoffice.py").chmod(0o644)
+    request = {"formulas": ["412500*12%", "SQRT(832)", "1/0"], "program": "soffice", "seconds": 60, "check_seconds": 5}
+    r = subprocess.run([*wrapper, "/usr/bin/python3", "-I", str(tmp / "libreoffice.py")], env={"PATH": "/usr/bin:/bin"},
+                       input=json.dumps(request), capture_output=True, text=True, timeout=120, cwd="/")
+    assert r.returncode == 0, r.stderr
+    price, root, none = json.loads(r.stdout)["values"]
+    assert price == {"value": "49500"} and root["value"].startswith("28.844") and none == {"error": "#DIV/0!"}
+    assert list(folder.iterdir()) == [] or all(not f.name.startswith("calculator-") for f in folder.iterdir())  # nothing of it is left
+
+
+def test_a_reader_taken_over_by_a_bad_file_cant_touch_a_calculation(dirs, calculator):
+    """A calculation under way, as the calculator's user, and what the reader's user can do to it: read or change its
+    files, stop it, or reach its memory. Each is refused."""
+    tmp, work, _ = dirs
+    folder, wrapper = calculator
+    running = subprocess.Popen([*wrapper, "/bin/sh", "-c", f"umask 022; echo 412500 > {folder}/sheet.fods; echo ready; exec sleep 60"],
+                               env={"PATH": "/usr/bin:/bin"}, stdout=subprocess.PIPE, text=True)
+    try:
+        assert running.stdout.readline() == "ready\n"
+        attack = tmp / "attack.py"
+        attack.write_text("""import json, os, signal, sys
+folder, pid = sys.argv[1], int(sys.argv[2])
+def attempt(fn):
+    try:
+        fn(); return "done"
+    except OSError as e:
+        return type(e).__name__
+print(json.dumps({"list": attempt(lambda: os.listdir(folder)), "read": attempt(lambda: open(folder + "/sheet.fods").read()),
+    "change": attempt(lambda: open(folder + "/sheet.fods", "w").write("1")), "replace": attempt(lambda: os.rename(folder, folder + "-mine")),
+    "stop": attempt(lambda: os.kill(pid, signal.SIGKILL)), "memory": attempt(lambda: open(f"/proc/{pid}/mem", "rb").read(1)),
+    "environment": attempt(lambda: open(f"/proc/{pid}/environ").read())}))""")
+        attack.chmod(0o644)
+        r = sandboxed(["/usr/bin/python3", str(attack), str(folder), str(running.pid)], work)
+        assert r.returncode == 0, r.stderr
+        assert json.loads(r.stdout) == dict.fromkeys(["list", "read", "change", "replace", "stop", "memory", "environment"], "PermissionError")
+        assert running.poll() is None and (folder / "sheet.fods").read_text() == "412500\n"
+    finally:
+        running.kill()
+        running.wait()
+
+
 def test_it_refuses_rather_than_run_unsandboxed(dirs, reader):
     tmp, work, _ = dirs
     other = "nobody"
@@ -171,6 +250,10 @@ def test_it_refuses_rather_than_run_unsandboxed(dirs, reader):
     assert r.returncode == 126 and "no user" in r.stderr
     r = sandboxed(["/usr/bin/true"], work, env={"SUVERYN_READER_USER": "root"})
     assert r.returncode == 126 and "must not be root" in r.stderr
+    # an option must be whole and known: a mistake in the setting never runs as another user, or without the sandbox
+    for wrong in (["--user"], ["--user", CALCULATOR], ["--usr", CALCULATOR, "/usr/bin/true"], ["--user", "root", "--work", str(work), "/usr/bin/true"]):
+        assert sandboxed(wrong, work).returncode == 126, wrong
+    assert sandboxed(["--user", CALCULATOR, "--work", str(work), "/usr/bin/true"], work, user=USER).returncode == 126  # started as the reader
     r = subprocess.run(["/usr/bin/python3", str(WRAPPER), "/usr/bin/true"], env={"PATH": "/usr/bin"}, capture_output=True, text=True)
     assert r.returncode == 126 and "SUVERYN_EXTRACT_WORK_DIR" in r.stderr
 
@@ -184,10 +267,12 @@ def test_started_as_the_reader_user_it_stays_that_user(dirs, reader):
 
 
 def test_provisioning_creates_the_folders_with_the_right_owners(base, reader):
-    inbox, work = base / "inbox", base / "work"
+    inbox, work, calculator = base / "inbox", base / "work", base / "calculator"
     script = HERE.parent / "provision-reader.sh"
     for _ in range(2):  # idempotent
-        subprocess.run(["sh", str(script), "root", str(inbox), str(work)], check=True, capture_output=True)
+        subprocess.run(["sh", str(script), "root", str(inbox), str(work), str(calculator)], check=True, capture_output=True)
     i, w = inbox.stat(), work.stat()
     assert stat.S_IMODE(i.st_mode) == 0o2750 and grp.getgrgid(i.st_gid).gr_name == USER
     assert stat.S_IMODE(w.st_mode) == 0o700 and pwd.getpwuid(w.st_uid).pw_name == USER
+    c = calculator.stat()
+    assert stat.S_IMODE(c.st_mode) == 0o700 and pwd.getpwuid(c.st_uid).pw_name == CALCULATOR
