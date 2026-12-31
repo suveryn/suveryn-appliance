@@ -21,6 +21,11 @@ it replaces itself with that command (exec):
    (``SUVERYN_EXTRACT_WORK_DIR``).
 
 The filter and the user apply to everything the reader starts too: Ghostscript, Tesseract, qpdf.
+
+core's calculator (LibreOffice Calc, suveryn-tracker#440) runs in the same sandbox as another user, so a reader taken
+over by a bad file can't touch a calculation: ``--user suveryn-calculator --work <its folder>`` before the command
+(SUVERYN_CALCULATOR_WRAPPER) name the user and the folder in place of the two variables, which sudo doesn't pass on.
+
 Needs Linux, Python 3 and python3-seccomp (libseccomp's official binding). If anything is missing,
 the wrapper exits with an error instead of running the reader unsandboxed.
 """
@@ -91,12 +96,15 @@ def load_filter() -> None:
 
 def main() -> None:
     command = sys.argv[1:]
-    if not command:
-        fail("usage: suveryn-reader-sandbox <command> [args...]")
-    work = os.environ.get("SUVERYN_EXTRACT_WORK_DIR")
+    given = {}
+    while len(command) > 1 and command[0] in ("--user", "--work"):
+        given[command[0]], command = command[1], command[2:]
+    if not command or command[0].startswith("-"):
+        fail("usage: suveryn-reader-sandbox [--user <user>] [--work <folder>] <command> [args...]")
+    work = given.get("--work") or os.environ.get("SUVERYN_EXTRACT_WORK_DIR")
     if not work:
         fail("SUVERYN_EXTRACT_WORK_DIR is not set: the reader needs its own folder")
-    become(os.environ.get("SUVERYN_READER_USER", "suveryn-reader"))
+    become(given.get("--user") or os.environ.get("SUVERYN_READER_USER", "suveryn-reader"))
     os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     os.environ.update(HOME=work, TMPDIR=work)

@@ -413,7 +413,7 @@ def test_the_image_has_every_package_the_services_need_at_run_time():
 
 def test_the_services_users_are_made_when_the_image_is_built():
     users = dict(re.findall(r"^u (\S+)\s+-\s+\"[^\"]*\"\s+(\S+)", (SERVICES / "usr/lib/sysusers.d/suveryn.conf").read_text(), re.M))
-    assert set(users) == {"suveryn", "suveryn-llm", "keycloak", "suveryn-dns", "suveryn-reader"}
+    assert set(users) == {"suveryn", "suveryn-llm", "keycloak", "suveryn-dns", "suveryn-reader", "suveryn-calculator"}
     assert users["keycloak"] == "/opt/keycloak"
     assert re.search(r"^m suveryn suveryn-reader$", (SERVICES / "usr/lib/sysusers.d/suveryn.conf").read_text(), re.M)
     assert "systemd-sysusers /usr/lib/sysusers.d/suveryn.conf" in POSTINST
@@ -432,6 +432,7 @@ def test_the_services_folders_are_made_on_the_data_partition_as_provision_makes_
     assert lines[str(p.VAR / "work")] == ["0700", "suveryn", "suveryn"]
     assert lines[p.READER_SETTINGS["SUVERYN_EXTRACT_INBOX"]] == ["2750", "suveryn", "suveryn-reader"]
     assert lines[p.READER_SETTINGS["SUVERYN_EXTRACT_WORK_DIR"]] == ["0700", "suveryn-reader", "suveryn-reader"]
+    assert lines[str(p.CALCULATOR_WORK)] == ["0700", "suveryn-calculator", "suveryn-calculator"]
     assert "/var/lib/suveryn/postgresql-etc" in lines
     # #295: where every tool hands a reference over for Status, the gateway reading and removing as the group
     assert lines[str(p.REFERENCES)] == ["2770", "root", p.REFERENCES_GROUP]

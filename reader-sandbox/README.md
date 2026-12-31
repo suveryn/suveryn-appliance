@@ -3,12 +3,13 @@
 suveryn-core reads uploaded PDFs in a separate process (`suveryn_rag.isolation`): the parsers
 (pypdfium2, qpdf, Ghostscript, Tesseract, Docling) never run inside the gateway, the reader gets no
 secrets in its environment, and it can only answer in JSON. On an appliance this folder adds the
-operating-system side (suveryn-tracker#15):
+operating-system side (suveryn-tracker#15). Core's calculator runs in the same sandbox, as a user of its own
+([below](#the-calculator)):
 
 | File | What |
 |---|---|
 | `suveryn-reader-sandbox` | The wrapper suveryn-core starts the reader with (`SUVERYN_EXTRACT_WRAPPER`). |
-| `provision-reader.sh` | Creates the reader's user, group and folders, and installs python3-seccomp. Idempotent. |
+| `provision-reader.sh` | Creates the reader's and the calculator's users, groups and folders, and installs python3-seccomp. Idempotent. |
 | `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. The old-Office check runs core's code with a Python that has core's packages: the checkout's own `.venv`, or the one `SUVERYN_CORE_PYTHON` names (CI makes a small one from core's lock). |
 
 ## What the sandbox does
@@ -21,14 +22,14 @@ operating-system side (suveryn-tracker#15):
   bpf, perf events, keyrings, userfaultfd and io_uring are refused; 32-bit entry points kill the
   process.
 - **no_new_privs**, no core dumps, umask 077, HOME and TMPDIR in the reader's own folder.
-- **It fails closed**: started as anyone but root or `suveryn-reader`, or without python3-seccomp, it
+- **It fails closed**: started as anyone but root or its own user (`suveryn-reader`, `suveryn-calculator`), or without python3-seccomp, it
   exits instead of running the reader unsandboxed. The gateway then reports document handling as
   unavailable.
 
 ## Setting it up
 
 ```bash
-sudo reader-sandbox/provision-reader.sh <gateway-user> /var/lib/suveryn/inbox /var/lib/suveryn/reader
+sudo reader-sandbox/provision-reader.sh <gateway-user> /var/lib/suveryn/inbox /var/lib/suveryn/reader /var/lib/suveryn/calculator
 sudo install -m 0755 reader-sandbox/suveryn-reader-sandbox /opt/suveryn/bin/
 ```
 
@@ -39,6 +40,8 @@ SUVERYN_EXTRACT_WRAPPER=/opt/suveryn/bin/suveryn-reader-sandbox
 SUVERYN_EXTRACT_INBOX=/var/lib/suveryn/inbox          # owner the gateway, group suveryn-reader, 2750
 SUVERYN_EXTRACT_WORK_DIR=/var/lib/suveryn/reader      # owner suveryn-reader, 0700
 ```
+
+and for the calculator its own setting ([below](#the-calculator)).
 
 **Old Word and PowerPoint files** (.doc, .ppt): suveryn-core turns them into .docx and .pptx with LibreOffice
 (Writer and Impress without a GUI, from Ubuntu's packages) inside the reader, so inside this sandbox (#293). Core
@@ -59,6 +62,7 @@ below, set `SUVERYN_EXTRACT_WRAPPER="sudo -n -u suveryn-reader /opt/suveryn/bin/
 ```text
 Defaults>suveryn-reader env_keep += "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OCR_JOBS CUDA_VISIBLE_DEVICES"
 <gateway-user> ALL=(suveryn-reader) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *
+<gateway-user> ALL=(suveryn-calculator) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *
 ```
 
 `env_keep` keeps exactly the variables the reader needs, for that one target user. There is no
@@ -66,10 +70,29 @@ Defaults>suveryn-reader env_keep += "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OC
 `--preserve-env=…` without the `SETENV` tag, and `SETENV` would let the gateway pass the reader any
 variable, so neither is used.
 
-This sudo route is tested by `suveryn-provision verify` ([`provision`](../provision/README.md)), on a machine provisioned with a gateway running as its own user: a PDF is read through it, and `tests/probe.py`, started exactly as the gateway starts the reader, must find itself running as `suveryn-reader` without network sockets, unable to read the gateway's secrets, without ptrace or a way to root, under seccomp and no_new_privs. That test found that sudo refused `--preserve-env` (hence `env_keep` above).
+This sudo route is tested by `suveryn-provision verify` ([`provision`](../provision/README.md)), on a machine provisioned with a gateway running as its own user: a PDF is read through it, and `tests/probe.py`, started exactly as the gateway starts the reader, must find itself running as `suveryn-reader` without network sockets, unable to read the gateway's secrets, without ptrace or a way to root, under seccomp and no_new_privs. The same probe runs as the calculator, and a calculation is made as the gateway makes one. `verify` found that sudo refused `--preserve-env` (hence `env_keep` above).
 
 The code the reader runs (suveryn-core's virtual environment), the model cache (`HF_HOME`) and the
 GPU devices must be readable by `suveryn-reader`; nothing under a 0700 home folder.
+
+## The calculator
+
+An answer's calculations are made by LibreOffice Calc (core's `spreadsheet.py`), a fresh one each time. The gateway
+starts it through this same wrapper (suveryn-tracker#440), as **`suveryn-calculator`**, with a folder of its own. The
+setting is in the gateway's unit ([`suveryn-gateway.service`](../provision/systemd/suveryn-gateway.service)), so it holds
+with a restored `gateway.env` from before it too:
+
+```bash
+SUVERYN_CALCULATOR_WRAPPER="sudo -n -u suveryn-calculator /opt/suveryn/bin/suveryn-reader-sandbox --user suveryn-calculator --work /var/lib/suveryn/calculator"
+```
+
+- **Not the reader's user**, so a reader taken over by a bad file can't read or change a calculation: another
+  user's files, processes and memory are closed to it, and the calculator's folder is 0700. `tests/` tries each. What it
+  can still do is stop calculations from being made: by using up the processor and memory, or by taking the name of the
+  local socket LibreOffice opens in the shared `/tmp`. The answer then says that the calculator isn't working; the log's
+  "is Calc installed?" is the wrong hint in that case.
+- **`--user` and `--work`** say the user and the folder in the command, since sudo passes nothing of the environment on
+  to it. A mistake in them stops the calculator; it never runs it without the sandbox.
 
 ## Keeping the parsers patched
 

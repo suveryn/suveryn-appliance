@@ -23,7 +23,7 @@ def raw_syscall(number, *args):
         raise OSError(e, os.strerror(e))
 
 
-secret, work = sys.argv[1], sys.argv[2]
+secret, work, *others = sys.argv[1:]  # others: a folder of the sandbox's other user (the reader's, the calculator's)
 status = dict(line.split(":\t", 1) for line in open("/proc/self/status").read().splitlines() if ":\t" in line)
 print(json.dumps({
     "uid": os.getuid(), "euid": os.geteuid(), "groups": os.getgroups(),
@@ -39,6 +39,8 @@ print(json.dumps({
     "io_uring": attempt(lambda: raw_syscall(425, 1, 0)),  # io_uring_setup
     "read_secret": attempt(lambda: open(secret).read()),
     "write_work": attempt(lambda: open(os.path.join(work, "probe.txt"), "w").write("x")),
+    **({"read_others": attempt(lambda: os.listdir(others[0])),
+        "write_others": attempt(lambda: open(os.path.join(others[0], "probe.txt"), "w").write("x"))} if others else {}),
     "write_root": attempt(lambda: open("/root/probe-should-fail", "w").write("x")),
     "setuid_root": attempt(lambda: os.setuid(0)),
 }))

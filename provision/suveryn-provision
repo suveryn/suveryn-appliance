@@ -39,7 +39,8 @@ nothing):
    office's administrator from the web setup, as a hash), imported once; the realm file is deleted
    after the import.
 9. **The reader sandbox** (``reader-sandbox/``): its user and folders, the wrapper, and the gateway
-   set to use it (``SUVERYN_EXTRACT_WRAPPER``); sudo lets the gateway start it as the reader.
+   set to use it (``SUVERYN_EXTRACT_WRAPPER``); sudo lets the gateway start it as the reader. The calculator runs in
+   the same sandbox as a user of its own (``SUVERYN_CALCULATOR_WRAPPER``).
 10. **The chat UI**, built from suveryn-core with a pinned Node, into ``/opt/suveryn/ui``.
 11. **TLS and the reverse proxy** (``reverse-proxy/``, nginx): the office's certificate
     (``--tls-cert``/``--tls-key``) or one from a local CA made on the machine; one https origin for
@@ -67,6 +68,7 @@ import os
 import pwd
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import ssl
@@ -149,6 +151,7 @@ RUNTIME_PACKAGES = [
     "tesseract-ocr", "tesseract-ocr-nld", "tesseract-ocr-fra", "tesseract-ocr-eng", "ghostscript", "poppler-utils",
     # old Word and PowerPoint files (.doc, .ppt), turned into .docx and .pptx in the reader (core's old_office, #293)
     "libreoffice-writer-nogui", "libreoffice-impress-nogui",
+    "libreoffice-calc-nogui",  # the calculator behind an answer's calculations (core's spreadsheet, #440)
     "python3-seccomp", "nginx", "openssl", "sudo", "ca-certificates",
     # backups (backup/suveryn-backup, #33)
     "age", "zstd", "cifs-utils", "nfs-common",
@@ -169,6 +172,12 @@ READER_WRAPPER = "sudo -n -u suveryn-reader /opt/suveryn/bin/suveryn-reader-sand
 # What the reader needs from the gateway's environment, kept by sudo for that one target user (env_keep).
 # Not SETENV or --preserve-env: SETENV would let the gateway pass the reader any variable.
 READER_ENV = "HF_HOME SUVERYN_EXTRACT_WORK_DIR SUVERYN_OCR_JOBS CUDA_VISIBLE_DEVICES"
+# The calculator (LibreOffice Calc), in the same sandbox as a user of its own: a reader taken over by a bad file can't
+# touch a calculation. Its user and folder are said in the command: nothing of the gateway's environment is kept for it.
+# The gateway's unit sets it (SUVERYN_CALCULATOR_WRAPPER), not gateway.env: a restored backup's may be from before.
+CALCULATOR_WORK = VAR / "calculator"
+CALCULATOR_WRAPPER = (f"sudo -n -u suveryn-calculator /opt/suveryn/bin/suveryn-reader-sandbox "
+                      f"--user suveryn-calculator --work {CALCULATOR_WORK}")
 # The gateway's settings for the sandboxed reader (reader-sandbox/README.md).
 READER_SETTINGS = {"SUVERYN_EXTRACT_WRAPPER": READER_WRAPPER, "SUVERYN_EXTRACT_INBOX": "/var/lib/suveryn/inbox",
                    "SUVERYN_EXTRACT_WORK_DIR": "/var/lib/suveryn/reader"}
@@ -1003,16 +1012,18 @@ def keycloak(public_url: str, keycloak_pw: str, administrator: Path | None = Non
 
 # ---------------------------------------------------------------------------- 9-10. reader sandbox and configuration
 def reader_sudoers() -> str:
-    """The gateway's sudo rule for the reader. The read-only system has the same file built in
+    """The gateway's sudo rules for the reader and the calculator. The read-only system has the same file built in
     (image/mkosi/services/etc/sudoers.d/suveryn-reader; image/mkosi/test checks they agree)."""
     return ("# suveryn-core's gateway starts its PDF reader as suveryn-reader (reader-sandbox/README.md).\n"
             f'Defaults>suveryn-reader env_keep += "{READER_ENV}"\n'
-            "suveryn ALL=(suveryn-reader) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *\n")
+            "suveryn ALL=(suveryn-reader) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *\n"
+            "# Its calculator, in the same sandbox, as a user of its own (suveryn-tracker#440).\n"
+            "suveryn ALL=(suveryn-calculator) NOPASSWD: /opt/suveryn/bin/suveryn-reader-sandbox *\n")
 
 
 def reader_sandbox() -> dict[str, str]:
     step("Reader sandbox")
-    run("sh", REPO / "reader-sandbox" / "provision-reader.sh", "suveryn", VAR / "inbox", VAR / "reader")
+    run("sh", REPO / "reader-sandbox" / "provision-reader.sh", "suveryn", VAR / "inbox", VAR / "reader", CALCULATOR_WORK)
     shutil.copy2(REPO / "reader-sandbox" / "suveryn-reader-sandbox", OPT / "bin" / "suveryn-reader-sandbox")
     os.chmod(OPT / "bin" / "suveryn-reader-sandbox", 0o755)
     # verify's probe of the sandbox through the production route (readable by suveryn-reader)
@@ -1023,7 +1034,7 @@ def reader_sandbox() -> dict[str, str]:
     os.chmod(tmp, 0o440)
     run("visudo", "-cqf", tmp)
     os.replace(tmp, "/etc/sudoers.d/suveryn-reader")
-    note("suveryn-reader, inbox 2750, work folder 0700, the wrapper, and sudo for the gateway")
+    note("suveryn-reader, inbox 2750, work folder 0700, the wrapper, and sudo for the gateway; suveryn-calculator with its own")
     return READER_SETTINGS
 
 
@@ -1479,7 +1490,7 @@ def parse_unit(path: Path) -> dict:
             if k == "EnvironmentFile":
                 unit["env_files"].append((v.startswith("-"), Path(v.lstrip("-"))))
             elif k == "Environment":
-                unit["env"].update(dict(pair.split("=", 1) for pair in v.split() if "=" in pair))
+                unit["env"].update(dict(pair.split("=", 1) for pair in shlex.split(v) if "=" in pair))
             elif k in ("User", "WorkingDirectory", "ExecStart"):
                 unit[k] = v
     return unit
@@ -1724,6 +1735,8 @@ def verify(public_url: str | None) -> bool:
         read = {"error": r.stderr.decode()[-400:]}
     result("Reader sandbox", sandboxed and read.get("status") in ("ready", "needs_review") and read.get("pages") == 1,
            f"wrapper set and required: {sandboxed}; a test PDF uploaded as the gateway's user: {read}")
+    gw = gateway_settings(gw)
+    result("Calculator", *verify_calculator(gw))
     for name, passed, detail in verify_sandbox_boundary(gw):
         result(name, passed, detail)
     # The gateway service: up, and its own view of the services.
@@ -1811,16 +1824,38 @@ def verify_directory(gw: dict[str, str]) -> tuple[bool, str]:
     return users == 200 and admins == 200, f"{client} lists the accounts ({users}) and the administrators ({admins})"
 
 
-def sandbox_boundary(probe: dict, reader_uid: int) -> list[str]:
+def gateway_settings(gw: dict[str, str]) -> dict[str, str]:
+    """What the gateway gets: its installed unit's own settings, and gateway.env's over them, as systemd does it."""
+    units = [d / "suveryn-gateway.service" for d in (Path("/etc/systemd/system"), Path("/usr/lib/systemd/system"))]
+    installed = next((u for u in units if u.exists()), None)
+    return {**(parse_unit(installed)["env"] if installed else {}), **gw}
+
+
+CALCULATE_CHECK = "from suveryn_harness.spreadsheet import compute; print(compute(['412500*12%'])[0])"
+
+
+def verify_calculator(gw: dict[str, str]) -> tuple[bool, str]:
+    """A calculation made as the gateway makes one: its user, its settings (``gateway_settings``), core's own code,
+    through the sandbox."""
+    wrapped = gw.get("SUVERYN_CALCULATOR_WRAPPER") == CALCULATOR_WRAPPER
+    r = subprocess.run([RUNUSER, "-u", "suveryn", "--", str(CORE / ".venv" / "bin" / "python"), "-c", CALCULATE_CHECK],
+                       capture_output=True, text=True, timeout=120, cwd="/", env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **gw})
+    said = r.stdout.strip()
+    return wrapped and said == "49500", (f"wrapper set: {wrapped}; 12% of 412,500 through LibreOffice Calc, as the gateway's user: "
+                                         f"{said or r.stderr.strip()[-300:]}")
+
+
+def sandbox_boundary(probe: dict, reader_uid: int, user: str = "suveryn-reader") -> list[str]:
     """What a probe run through the production route showed that it shouldn't have (empty: all held)."""
     refused = lambda v: v not in ("allowed", None)  # noqa: E731
     problems = []
     if probe.get("uid") != reader_uid or probe.get("euid") != reader_uid:
-        problems.append(f"runs as uid {probe.get('uid')}, not suveryn-reader")
+        problems.append(f"runs as uid {probe.get('uid')}, not {user}")
     for key in ("inet_socket", "inet6_socket", "netlink_socket"):
         if not refused(probe.get(key)):
             problems.append(f"{key} {probe.get(key)}")
     for key, what in (("read_secret", "reads the gateway's secrets"), ("ptrace", "ptrace"),
+                      ("read_others", "reads the other user's folder"), ("write_others", "writes in the other user's folder"),
                       ("setuid_root", "becomes root"), ("write_root", "writes to /root"), ("unshare", "unshare")):
         if not refused(probe.get(key)):
             problems.append(what)
@@ -1830,23 +1865,28 @@ def sandbox_boundary(probe: dict, reader_uid: int) -> list[str]:
 
 
 def verify_sandbox_boundary(gw: dict[str, str]) -> list[tuple[str, bool, str]]:
-    """The sandbox through the exact production route: as the gateway's user, with the wrapper command
-    from gateway.env (sudo to suveryn-reader), the probe checks what a taken-over reader could do."""
-    wrapper = gw.get("SUVERYN_EXTRACT_WRAPPER", "")
+    """The sandbox through the exact production route: as the gateway's user, with the wrapper commands
+    it has (sudo to suveryn-reader and to suveryn-calculator), the probe checks what a taken-over reader or
+    calculator could do."""
+    return [_boundary("Sandbox boundary", gw.get("SUVERYN_EXTRACT_WRAPPER", ""), "suveryn-reader", VAR / "reader", CALCULATOR_WORK),
+            _boundary("Calculator boundary", gw.get("SUVERYN_CALCULATOR_WRAPPER", ""), "suveryn-calculator", CALCULATOR_WORK, VAR / "reader")]
+
+
+def _boundary(name: str, wrapper: str, user: str, work: Path, others: Path) -> tuple[str, bool, str]:
     cmd = [RUNUSER, "-u", "suveryn", "--", *wrapper.split(), "/usr/bin/python3", "-I",
-           str(OPT / "bin" / "suveryn-sandbox-probe.py"), str(ETC / "gateway.env"), str(VAR / "reader")]
+           str(OPT / "bin" / "suveryn-sandbox-probe.py"), str(ETC / "gateway.env"), str(work), str(others)]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, cwd="/",
                        env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "HF_HOME": str(hf_home()),
                             "SUVERYN_EXTRACT_WORK_DIR": str(VAR / "reader")})
     try:
         probe = json.loads(r.stdout.strip().splitlines()[-1])
     except (IndexError, ValueError):
-        return [("Sandbox boundary", False, f"the probe didn't run through the wrapper: {r.stderr.strip()[-300:]}")]
-    (VAR / "reader" / "probe.txt").unlink(missing_ok=True)
-    problems = sandbox_boundary(probe, pwd.getpwnam("suveryn-reader").pw_uid)
-    return [("Sandbox boundary", not problems,
-             "as the gateway's user through sudo: suveryn-reader, no network sockets, the gateway's secrets unreadable, "
-             "no ptrace, no root, seccomp and no_new_privs on" if not problems else "; ".join(problems))]
+        return name, False, f"the probe didn't run through the wrapper: {r.stderr.strip()[-300:]}"
+    (work / "probe.txt").unlink(missing_ok=True)
+    problems = sandbox_boundary(probe, pwd.getpwnam(user).pw_uid, user)
+    return (name, not problems,
+            f"as the gateway's user through sudo: {user}, no network sockets, the gateway's secrets and {others} out of reach, "
+            "no ptrace, no root, seccomp and no_new_privs on" if not problems else "; ".join(problems))
 
 
 UI_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; "

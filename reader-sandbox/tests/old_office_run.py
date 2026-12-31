@@ -8,6 +8,7 @@ harness = types.ModuleType("suveryn_harness")
 harness.__path__ = [f"{core}/packages/harness/src/suveryn_harness"]
 sys.modules["suveryn_harness"] = harness
 sys.path[:0] = [f"{core}/packages/rag/src", f"{core}/packages/limits/src"]
+from suveryn_harness import libreoffice
 from suveryn_rag import old_office
 from suveryn_rag.reading import Unreadable
 import socket
@@ -17,7 +18,7 @@ try:
 except socket.gaierror as e:
     # EAI_AGAIN: no server could be reached; EAI_NONAME: one was, and answered (the lookup left the sandbox)
     lookup = {socket.EAI_AGAIN: "no_server_reached", socket.EAI_NONAME: "server_answered"}.get(e.errno, f"gaierror {e.errno}")
-checked = {"sockets_refused": old_office.network_refused(), "lookup": lookup}
+checked = {"sockets_refused": libreoffice.network_refused(), "lookup": lookup}
 try:
     out = old_office.convert(Path(path), kind, Path(work))
     print(json.dumps({**checked, "converted": out.name, "size": out.stat().st_size}))
