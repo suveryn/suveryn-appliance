@@ -100,35 +100,55 @@ def test_child_processes_are_sandboxed_too(dirs):
     assert p["inet_socket"] == "EACCES" and p["read_secret"] == "EACCES" and p["seccomp"] == "2"
 
 
-def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothing(dirs):
-    """suveryn-tracker#293: core's own old_office.convert, run inside the sandbox as the reader runs it, with no setting.
-    Core checks the network itself (suveryn-tracker#297): the filter refuses every socket but local ones, so core finds
-    every network socket refused and runs LibreOffice as it is; a name can't be looked up either. core's fixtures/linked.doc names a picture at http://127.0.0.1:8765/linked.png, which
-    LibreOffice with a network fetches (core's test_old_office.py); here the server must hear nothing. Needs
-    LibreOffice, a suveryn-core checkout (SUVERYN_CORE) and a Python with core's packages that the reader's user can
-    reach (the checkout's own .venv, or SUVERYN_CORE_PYTHON); CI has them and sets SUVERYN_REQUIRE_LIBREOFFICE, so it
-    fails there rather than skip."""
+def core_reading():
+    """Core's checkout, its fixtures, and a Python with core's packages that the reader's user can reach: as on the
+    appliance, where core's code runs with its own environment (/opt/suveryn/core/.venv). Here the checkout's own, or the
+    Python SUVERYN_CORE_PYTHON names (CI makes one holding only what this reading imports, at the versions of core's
+    lock). Without them the test skips; CI sets SUVERYN_REQUIRE_LIBREOFFICE, so it fails there rather than skip."""
+    core = Path(os.environ.get("SUVERYN_CORE", HERE.parents[2] / "suveryn-core"))
+    fixtures = core / "packages" / "documents" / "tests" / "fixtures"
+    python = Path(os.environ.get("SUVERYN_CORE_PYTHON") or core / ".venv" / "bin" / "python")
+    have = shutil.which("soffice") and (fixtures / "linked.doc").exists() and python.exists() and \
+        subprocess.run([str(python), "-c", "import olefile, pydantic_settings, lxml, defusedxml"], capture_output=True).returncode == 0 and \
+        subprocess.run(["/usr/bin/python3", "-c", "import uno"], capture_output=True).returncode == 0
+    if not have:
+        if switch("SUVERYN_REQUIRE_LIBREOFFICE"):
+            pytest.fail(f"needs LibreOffice with its Python module (python3-uno), suveryn-core's fixtures ({fixtures}) "
+                        f"and a Python with core's packages ({python})")
+        pytest.skip("needs LibreOffice with python3-uno, a suveryn-core checkout (SUVERYN_CORE) and a Python with its packages (SUVERYN_CORE_PYTHON)")
+    return core, fixtures, python
+
+
+def provision():
+    """suveryn-provision as a module: its test Word file is the one `verify` reads on an appliance."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("provision", str(HERE.parents[1] / "provision" / "suveryn-provision"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("provision", loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_core_finds_the_sandbox_offline_reads_office_files_through_libreoffice_and_fetches_nothing(dirs):
+    """suveryn-tracker#293 and #442: core's own reading of a Word file and of an old PowerPoint file, run inside the
+    sandbox as the reader runs it, with no setting. Core checks the network itself (suveryn-tracker#297): the filter
+    refuses every socket but local ones, so core finds every network socket refused and runs LibreOffice as it is; a name
+    can't be looked up either. A Word file's article numbers come from LibreOffice over a local socket, which the filter
+    lets through: core's fixtures/contract.docx reads with them. A Word file with a comment is read (LibreOffice stops on
+    one without Writer's screens, libreoffice-uiconfig-writer). core's fixtures/linked.doc names a picture at
+    http://127.0.0.1:8765/linked.png, which LibreOffice with a network fetches (core's test_old_office.py); here the
+    server must hear nothing."""
     import http.server
     import threading
     import time
-    core = Path(os.environ.get("SUVERYN_CORE", HERE.parents[2] / "suveryn-core"))
-    fixtures = core / "packages" / "rag" / "tests" / "fixtures"
-    # Core's code runs with core's packages, as on the appliance (its own environment, /opt/suveryn/core/.venv):
-    # the checkout's own, or the Python SUVERYN_CORE_PYTHON names (CI makes one holding only what this reading
-    # imports, at the versions of core's lock).
-    python = Path(os.environ.get("SUVERYN_CORE_PYTHON") or core / ".venv" / "bin" / "python")
-    have = shutil.which("soffice") and (fixtures / "linked.doc").exists() and python.exists() and \
-        subprocess.run([str(python), "-c", "import olefile, pydantic_settings"], capture_output=True).returncode == 0
-    if not have:
-        if switch("SUVERYN_REQUIRE_LIBREOFFICE"):
-            pytest.fail(f"needs LibreOffice, suveryn-core's fixtures ({fixtures}) and a Python with core's packages ({python})")
-        pytest.skip("needs LibreOffice, a suveryn-core checkout (SUVERYN_CORE) and a Python with its packages (SUVERYN_CORE_PYTHON)")
+    core, fixtures, python = core_reading()
     assert b"http://127.0.0.1:8765/linked.png" in (fixtures / "linked.doc").read_bytes()  # what the test is about
     tmp, work, _ = dirs
-    for name in ("linked.doc", "deck.ppt"):
+    for name in ("linked.doc", "deck.ppt", "contract.docx"):
         shutil.copy(fixtures / name, tmp / name)
         (tmp / name).chmod(0o644)
-    shutil.copy(HERE / "old_office_run.py", tmp / "old_office_run.py")
+    (tmp / "comment.docx").write_bytes(provision().test_docx())
+    shutil.copy(HERE / "office_run.py", tmp / "office_run.py")
     heard = []
 
     class Listener(http.server.BaseHTTPRequestHandler):
@@ -143,7 +163,7 @@ def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothi
 
     def read(name, kind):
         folder = work / name.replace(".", "-")
-        r = sandboxed(["/bin/sh", "-c", f"mkdir {folder} && exec {python} {tmp / 'old_office_run.py'} {core} {tmp / name} {kind} {folder}"],
+        r = sandboxed(["/bin/sh", "-c", f"mkdir {folder} && exec {python} {tmp / 'office_run.py'} {core} {tmp / name} {kind} {folder}"],
                       work, timeout=300,
                       cwd=tmp)  # the gateway's is /opt/suveryn/core, readable by the reader; LibreOffice's script enters it
         assert r.returncode == 0, r.stderr[-2000:]
@@ -153,14 +173,18 @@ def test_core_finds_the_sandbox_offline_reads_old_office_files_and_fetches_nothi
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         linked = read("linked.doc", "doc")
-        assert linked["sockets_refused"] is True and linked["converted"] == "document.docx"  # checked, not told
+        assert linked["sockets_refused"] is True and linked["lines"]  # checked, not told; and read
         assert linked["lookup"] == "no_server_reached"  # not even "no such name": no resolver was reached
-        assert read("deck.ppt", "ppt")["converted"] == "document.pptx"
+        assert read("deck.ppt", "ppt")["converted"] == "deck.pptx"
         time.sleep(0.5)
         assert heard == []  # the picture on the web was never fetched
+        contract = read("contract.docx", "docx")
+        assert {"Article 2. Price", "2.2 A late payment bears interest from the first day."} <= set(contract["lines"])
+        assert read("comment.docx", "docx")["lines"] == ["Test deed of provisioning. The price is 123,456 euro."]
     finally:
         server.shutdown()
         server.server_close()
+    assert not any(p for p in Path("/proc").glob("[0-9]*/cmdline") if p.exists() and str(work).encode() in p.read_bytes())  # no LibreOffice left
 
 
 @pytest.fixture

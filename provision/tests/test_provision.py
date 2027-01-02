@@ -185,6 +185,9 @@ def test_the_reader_gets_its_variables_through_env_keep_not_preserve_env():
     # #293: core checks for itself that the reader has no network (suveryn-tracker#297): no setting says so
     assert "SUVERYN_READER_OFFLINE" not in p.READER_ENV.split() and "SUVERYN_READER_OFFLINE" not in p.READER_SETTINGS
     assert {"libreoffice-writer-nogui", "libreoffice-impress-nogui"} <= set(p.RUNTIME_PACKAGES)
+    # suveryn-tracker#442: without the first no Word file is read, without the second none with a comment; Writer's
+    # package only recommends them, and the image installs nothing that is only recommended
+    assert {"python3-uno", "libreoffice-uiconfig-writer"} <= set(p.RUNTIME_PACKAGES)
 
 
 def test_the_calculator_runs_in_the_sandbox_as_a_user_of_its_own():
@@ -282,6 +285,27 @@ def test_a_server_started_without_systemd_never_holds_a_pipe(tmp_path):
         p.start_daemon([str(failing)], "the stand-in")
 
 
+@pytest.mark.parametrize("read, passed", [
+    ({"status": "ready", "word": {"status": "ready", "pages": 0, "error": None, "warnings": []}}, True),
+    ({"status": "ready", "word": {"status": "failed", "pages": 0, "error": "document.converter_unavailable", "warnings": []}}, False),  # no python3-uno
+    ({"status": "ready", "word": {"status": "failed", "pages": 0, "error": "document.damaged", "warnings": []}}, False),  # no Writer screens
+    ({"status": "ready"}, False), ({"error": "the read check said nothing"}, False)])
+def test_verify_fails_when_the_word_file_isnt_read(read, passed):
+    ok, detail = p.verify_word(read)
+    assert ok is passed and ("ready" in detail) is passed
+
+
+def test_the_test_word_file_is_a_word_file_with_a_comment():
+    import io
+    import zipfile
+    from xml.dom import minidom
+    with zipfile.ZipFile(io.BytesIO(p.test_docx())) as file:
+        for name in file.namelist():
+            minidom.parseString(file.read(name))  # well-formed, every part
+        assert "word/comments.xml" in file.namelist() and b"commentReference" in file.read("word/document.xml")
+        assert b"/word/comments.xml" in file.read("[Content_Types].xml")
+
+
 def test_the_read_check_deletes_its_test_pdf_by_scope(tmp_path):
     """READ_CHECK runs inside suveryn-core's virtualenv; here against a stand-in for suveryn_rag with
     core's signatures (accept_upload and job by owner, deleting by Scope). Deleting with a plain owner
@@ -303,19 +327,26 @@ def test_the_read_check_deletes_its_test_pdf_by_scope(tmp_path):
         "    state, error = 'ready', None\n"
         "    def __init__(self, settings): pass\n"
         "    def start(self): pass\n"
-        "    def accept_upload(self, src, filename, owner): assert isinstance(owner, str); src.read(); return types.SimpleNamespace(id='j1')\n"
-        "    def job(self, job_id, owner): return types.SimpleNamespace(status='ready', pages=1, error=None, warnings=[], document_id='d1')\n"
+        "    def accept_upload(self, src, filename, owner):\n"
+        "        assert isinstance(owner, str)\n"
+        "        assert src.read()[:4] == {'provisioning-check.pdf': b'%PDF', 'provisioning-check.docx': b'PK\\x03\\x04'}[filename]\n"
+        "        return types.SimpleNamespace(id=filename)\n"
+        "    def job(self, job_id, owner):\n"
+        "        return types.SimpleNamespace(status='ready', pages=int(job_id.endswith('.pdf')), error=None, warnings=[], document_id='d1')\n"
         "    def delete(self, document_id, scope): scope.where(); DELETED.append(scope)\n"
         "    def delete_all(self, scope):\n"
         "        scope.where()\n"
         "        assert scope == Scope.personal('provisioning-check')\n"
         "        print('DELETED_ALL', flush=True); return 1\n")
-    r = subprocess.run([sys.executable, "-c", p.READ_CHECK], input=p.test_pdf(), capture_output=True,
+    import base64
+    r = subprocess.run([sys.executable, "-c", p.READ_CHECK, base64.b64encode(p.test_docx()).decode()], input=p.test_pdf(), capture_output=True,
                        env={"PYTHONPATH": str(tmp_path)}, timeout=60)
     out = r.stdout.decode()
     assert r.returncode == 0, r.stderr.decode()[-500:]
     assert out.count("DELETED_ALL") == 2  # a clean space before the upload, and after
-    assert json.loads(out.strip().splitlines()[-1]) == {"state": "ready", "status": "ready", "pages": 1, "error": None, "warnings": []}
+    assert json.loads(out.strip().splitlines()[-1]) == {
+        "state": "ready", "status": "ready", "pages": 1, "error": None, "warnings": [],
+        "word": {"status": "ready", "pages": 0, "error": None, "warnings": []}}  # the PDF, then the Word file
 
 
 def test_restarting_under_systemd_restarts_the_running_units(monkeypatch):

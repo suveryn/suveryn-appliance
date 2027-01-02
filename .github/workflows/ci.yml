@@ -61,13 +61,15 @@ jobs:
         # testing/regression-gap-analysis.md: the appliance's findings were in exactly these parts). The console's
         # screen tests want python3-pyte (a terminal to draw on) and skipped here without it. The stick's
         # partitions and the installer's log on a real FAT partition want sfdisk, mkfs.vfat and mtools (#144). The
-        # sandbox converts old Word and PowerPoint files with LibreOffice through core's own code, as the image
-        # does (#293; what core's own code imports is installed further down), and makes a calculation with its Calc (#440). The theme's tests import fontTools and defusedxml (#223).
+        # sandbox reads Word files and converts old PowerPoint files with LibreOffice through core's own code, as the image
+        # does (#293, #442: with LibreOffice's Python module and Writer's screens, which Writer's -nogui package doesn't bring;
+        # what core's own code imports is installed further down), and makes a calculation with its Calc (#440). The theme's tests import fontTools and defusedxml (#223).
         run: |
           sudo apt-get update -qq
           pgvector=$(apt-cache search --names-only '^postgresql-[0-9]+-pgvector$' | awk '{print $1}' | sort -V | tail -1)
           sudo apt-get install -y -qq python3-pytest python3-yaml python3-seccomp python3-pyte age zstd dnsmasq iproute2 \
             fdisk dosfstools mtools libreoffice-writer-nogui libreoffice-impress-nogui libreoffice-calc-nogui \
+            python3-uno libreoffice-uiconfig-writer \
             python3-fonttools python3-defusedxml \
                                       postgresql postgresql-contrib "$pgvector"
           sudo systemctl start postgresql
@@ -94,15 +96,15 @@ jobs:
           pipx install "uv==$(python3 -c "import json; print(json.load(open('provision/versions.json'))['uv']['version'])")"
           uv run -q keycloak/theme/build_theme.py
 
-      - name: A Python with what core's old-Office reading imports
-        # The sandbox's test runs core's own code (reader-sandbox/tests/old_office_run.py), which reads its settings
+      - name: A Python with what core's reading of Office files imports
+        # The sandbox's test runs core's own code (reader-sandbox/tests/office_run.py), which reads its settings
         # with pydantic-settings since suveryn-tracker#187. Core's whole environment is gigabytes; this one holds the
-        # three packages that reading imports, at the versions of core's own lock, on the system Python the reader's
+        # five packages that reading imports, at the versions of core's own lock, on the system Python the reader's
         # user can reach.
         run: |
           uv export --quiet --project "$SUVERYN_CORE" --frozen --no-emit-workspace --no-hashes --package suveryn-rag -o "$RUNNER_TEMP/core-lock.txt"
           uv venv --quiet --python /usr/bin/python3 "$HOME/core-reading"
-          uv pip install --quiet --python "$HOME/core-reading/bin/python" -c "$RUNNER_TEMP/core-lock.txt" pydantic pydantic-settings olefile
+          uv pip install --quiet --python "$HOME/core-reading/bin/python" -c "$RUNNER_TEMP/core-lock.txt" pydantic pydantic-settings olefile lxml defusedxml
           echo "SUVERYN_CORE_PYTHON=$HOME/core-reading/bin/python" >> "$GITHUB_ENV"
 
       - name: As a user (what a developer runs)

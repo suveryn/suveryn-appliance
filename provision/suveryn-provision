@@ -149,8 +149,12 @@ RUNTIME_PACKAGES = [
     "nftables", "dnsmasq-base",
     "postgresql-{pg}", "postgresql-{pg}-pgvector", "openjdk-21-jre-headless",
     "tesseract-ocr", "tesseract-ocr-nld", "tesseract-ocr-fra", "tesseract-ocr-eng", "ghostscript", "poppler-utils",
-    # old Word and PowerPoint files (.doc, .ppt), turned into .docx and .pptx in the reader (core's old_office, #293)
+    # Word files, and old PowerPoint files (.ppt) made into .pptx, in the reader (core's word and old_office, #293, #447)
     "libreoffice-writer-nogui", "libreoffice-impress-nogui",
+    # What core's reading of a Word file needs besides, and Writer's package only recommends or leaves out: LibreOffice's
+    # Python module, which gives a file's article numbers (without it no Word file is read), and Writer's own screens
+    # (without them LibreOffice stops on a Word file with a comment). suveryn-tracker#442.
+    "python3-uno", "libreoffice-uiconfig-writer",
     "libreoffice-calc-nogui",  # the calculator behind an answer's calculations (core's spreadsheet, #440)
     "python3-seccomp", "nginx", "openssl", "sudo", "ca-certificates",
     # backups (backup/suveryn-backup, #33)
@@ -1595,6 +1599,36 @@ def wait_for(check, what: str, seconds: int) -> bool:
     return False
 
 
+def test_docx() -> bytes:
+    """A fictional Word file with a comment beside its one line, written by hand (no Word library in this script). Reading
+    it takes all a Word file needs: LibreOffice Writer, its Python module, and its screens for the comment."""
+    import io
+    import zipfile
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    package, office = "http://schemas.openxmlformats.org/package/2006", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    word = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+    parts = {
+        "[Content_Types].xml": f'<Types xmlns="{package}/content-types">'
+                               f'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                               f'<Override PartName="/word/document.xml" ContentType="{word}.document.main+xml"/>'
+                               f'<Override PartName="/word/comments.xml" ContentType="{word}.comments+xml"/></Types>',
+        "_rels/.rels": f'<Relationships xmlns="{package}/relationships">'
+                       f'<Relationship Id="rId1" Type="{office}/officeDocument" Target="word/document.xml"/></Relationships>',
+        "word/_rels/document.xml.rels": f'<Relationships xmlns="{package}/relationships">'
+                                        f'<Relationship Id="rId1" Type="{office}/comments" Target="comments.xml"/></Relationships>',
+        "word/document.xml": f'<w:document {w}><w:body><w:p><w:commentRangeStart w:id="0"/><w:r><w:t>Test deed of provisioning. '
+                             f'The price is 123,456 euro.</w:t></w:r><w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/>'
+                             f'</w:r></w:p></w:body></w:document>',
+        "word/comments.xml": f'<w:comments {w}><w:comment w:id="0" w:author="A" w:initials="A"><w:p><w:r><w:t>A remark beside it.'
+                             f'</w:t></w:r></w:p></w:comment></w:comments>',
+    }
+    packed = io.BytesIO()
+    with zipfile.ZipFile(packed, "w") as file:
+        for name, text in parts.items():
+            file.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + text)
+    return packed.getvalue()
+
+
 def test_pdf() -> bytes:
     """A fictional one-page text PDF, written by hand (no PDF library in this script)."""
     text = "Testakte sūveryn provisioning. Koopprijs EUR 123.456,00."
@@ -1615,7 +1649,7 @@ def test_pdf() -> bytes:
 
 
 READ_CHECK = r'''
-import io, json, sys, time
+import base64, io, json, sys, time
 from suveryn_rag.config import RagSettings
 from suveryn_rag.service import DocumentService
 from suveryn_rag.store import Scope
@@ -1631,13 +1665,17 @@ if docs.state != "ready":
 # A clean space first: an earlier run's test PDF, still there, is the same file (by SHA-256), and an
 # upload of it would return that stored copy instead of reading it through the sandbox.
 docs.delete_all(check)
-job = docs.accept_upload(io.BytesIO(sys.stdin.buffer.read()), "provisioning-check.pdf", "provisioning-check")
-for _ in range(600):
-    j = docs.job(job.id, "provisioning-check")
-    if j.status not in ("queued", "processing"):
-        break
-    time.sleep(1)
-result = {"state": docs.state, "status": j.status, "pages": j.pages, "error": j.error, "warnings": [w["kind"] for w in j.warnings]}
+def read(data, name, seconds):
+    job = docs.accept_upload(io.BytesIO(data), name, "provisioning-check")
+    for _ in range(seconds):
+        j = docs.job(job.id, "provisioning-check")
+        if j.status not in ("queued", "processing"):
+            break
+        time.sleep(1)
+    return {"status": j.status, "pages": j.pages, "error": j.error, "warnings": [w["kind"] for w in j.warnings]}
+# The test PDF on standard input, then the test Word file, which is the command's one argument (base64).
+result = {"state": docs.state, **read(sys.stdin.buffer.read(), "provisioning-check.pdf", 600)}
+result["word"] = read(base64.b64decode(sys.argv[1]), "provisioning-check.docx", 240)  # core gives LibreOffice 180 seconds
 # And afterwards (suveryn-core deletes by Scope since its cases: a plain owner string made this crash
 # and left the test PDF behind).
 docs.delete_all(check)
@@ -1727,14 +1765,16 @@ def verify(public_url: str | None) -> bool:
     env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", **gw, "SUVERYN_RAG_DEVICE": "cpu", "CUDA_VISIBLE_DEVICES": ""}
     # From /, as systemd starts the gateway: from /root the reader looked its model up relative to the caller's
     # folder and was refused (VM regression of 29 October, finding 7).
-    r = subprocess.run([RUNUSER, "-u", "suveryn", "--", str(CORE / ".venv" / "bin" / "python"), "-c", READ_CHECK],
-                       input=test_pdf(), capture_output=True, env=env, timeout=900, cwd="/")
+    r = subprocess.run([RUNUSER, "-u", "suveryn", "--", str(CORE / ".venv" / "bin" / "python"), "-c", READ_CHECK,
+                        base64.b64encode(test_docx()).decode()],
+                       input=test_pdf(), capture_output=True, env=env, timeout=1200, cwd="/")  # it waits 1,140 seconds at most
     try:
         read = json.loads(r.stdout.decode().strip().splitlines()[-1])
     except (IndexError, ValueError):
         read = {"error": r.stderr.decode()[-400:]}
     result("Reader sandbox", sandboxed and read.get("status") in ("ready", "needs_review") and read.get("pages") == 1,
-           f"wrapper set and required: {sandboxed}; a test PDF uploaded as the gateway's user: {read}")
+           f"wrapper set and required: {sandboxed}; a test PDF uploaded as the gateway's user: { {k: v for k, v in read.items() if k != 'word'} }")
+    result("Word files", *verify_word(read))
     gw = gateway_settings(gw)
     result("Calculator", *verify_calculator(gw))
     for name, passed, detail in verify_sandbox_boundary(gw):
@@ -1829,6 +1869,13 @@ def gateway_settings(gw: dict[str, str]) -> dict[str, str]:
     units = [d / "suveryn-gateway.service" for d in (Path("/etc/systemd/system"), Path("/usr/lib/systemd/system"))]
     installed = next((u for u in units if u.exists()), None)
     return {**(parse_unit(installed)["env"] if installed else {}), **gw}
+
+
+def verify_word(read: dict) -> tuple[bool, str]:
+    """What the read check says of its Word file. Reading one needs LibreOffice Writer with its Python module and its
+    screens (RUNTIME_PACKAGES); without them core refuses the file, and verify fails."""
+    word = read.get("word") or {}
+    return word.get("status") == "ready", f"a test Word file with a comment, read through LibreOffice in the sandbox: {word or 'not read'}"
 
 
 CALCULATE_CHECK = "from suveryn_harness.spreadsheet import compute; print(compute(['412500*12%'])[0])"
