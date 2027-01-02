@@ -1,6 +1,6 @@
 # Reader sandbox
 
-suveryn-core reads uploaded PDFs in a separate process (`suveryn_rag.isolation`): the parsers
+suveryn-core reads uploaded PDFs in a separate process (`suveryn_documents.isolation`): the parsers
 (pypdfium2, qpdf, Ghostscript, Tesseract, Docling) never run inside the gateway, the reader gets no
 secrets in its environment, and it can only answer in JSON. On an appliance this folder adds the
 operating-system side (suveryn-tracker#15). Core's calculator runs in the same sandbox, as a user of its own
@@ -10,7 +10,7 @@ operating-system side (suveryn-tracker#15). Core's calculator runs in the same s
 |---|---|
 | `suveryn-reader-sandbox` | The wrapper suveryn-core starts the reader with (`SUVERYN_EXTRACT_WRAPPER`). |
 | `provision-reader.sh` | Creates the reader's and the calculator's users, groups and folders, and installs python3-seccomp. Idempotent. |
-| `tests/` | Checks the sandbox from the inside (`probe.py`; core's old-Office reading, `old_office_run.py`), as root on Linux. The old-Office check runs core's code with a Python that has core's packages: the checkout's own `.venv`, or the one `SUVERYN_CORE_PYTHON` names (CI makes a small one from core's lock). |
+| `tests/` | Checks the sandbox from the inside (`probe.py`; core's reading of Word and old PowerPoint files, `office_run.py`), as root on Linux. That check runs core's code with a Python that has core's packages: the checkout's own `.venv`, or the one `SUVERYN_CORE_PYTHON` names (CI makes a small one from core's lock). |
 
 ## What the sandbox does
 
@@ -43,13 +43,18 @@ SUVERYN_EXTRACT_WORK_DIR=/var/lib/suveryn/reader      # owner suveryn-reader, 07
 
 and for the calculator its own setting ([below](#the-calculator)).
 
-**Old Word and PowerPoint files** (.doc, .ppt): suveryn-core turns them into .docx and .pptx with LibreOffice
-(Writer and Impress without a GUI, from Ubuntu's packages) inside the reader, so inside this sandbox (#293). Core
+**Word files, and old PowerPoint files** (.docx, .docm, .doc; .ppt): suveryn-core opens every Word file with
+LibreOffice, which gives its article numbers as Word shows them (suveryn-tracker#442), and makes a .ppt into .pptx
+(#293), inside the reader, so inside this sandbox. From Ubuntu's packages: Writer and Impress without a GUI, and two
+that Writer's package doesn't bring: `python3-uno`, LibreOffice's Python module, which core asks for the numbers over a
+local socket (without it no Word file is read), and `libreoffice-uiconfig-writer` (without it LibreOffice stops on a
+Word file with a comment). `suveryn-provision verify` reads a Word file with a comment, so an appliance without either
+says so. Core
 runs LibreOffice only where it has checked that LibreOffice can't reach a network (suveryn-tracker#297): here every
 network socket is refused (the filter refuses every socket but local ones, LibreOffice's children included), so core
-runs LibreOffice as it is; no setting is needed. `tests/` shows it with core's own code (`tests/old_office_run.py`):
-inside the sandbox core finds every socket refused, a .doc that names a picture on the web is converted and nothing is
-fetched, and a name can't be looked up (the resolver's server is reached by a network socket; the image has no
+runs LibreOffice as it is; no setting is needed. `tests/` shows it with core's own code (`tests/office_run.py`):
+inside the sandbox core finds every socket refused, a Word file is read with its numbers and one with a comment too, a
+.doc that names a picture on the web is read and nothing is fetched, and a name can't be looked up (the resolver's server is reached by a network socket; the image has no
 `libnss-resolve`, the one way to look a name up through a local socket; to confirm on the image in a regression
 round). With the filter's socket rule taken out, core runs LibreOffice in a network namespace instead, or, where the
 sandbox still refuses one, refuses the file.

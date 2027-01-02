@@ -3,7 +3,7 @@
 
     SUVERYN_EXTRACT_WRAPPER=/opt/suveryn/bin/suveryn-reader-sandbox
 
-suveryn-core starts the reader as ``<wrapper> python -I -m suveryn_rag.isolation …``, already
+suveryn-core starts the reader as ``<wrapper> python -I -m suveryn_documents.isolation …``, already
 without the gateway's secrets in its environment and returning only JSON. This wrapper adds, before
 it replaces itself with that command (exec):
 

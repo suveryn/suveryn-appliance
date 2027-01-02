@@ -106,6 +106,9 @@ the read-only system an air-gapped appliance with neither stops.
   uploaded as the gateway's user, through the gateway's own document service, its inbox and the
   sandboxed reader, and must come back read (one page), after which it is deleted. It runs on the
   CPU so the running services keep the GPU; the sandbox path is the same.
+- **Word files**: in the same upload, a fictional Word file with a comment must come back read. It needs LibreOffice
+  Writer with its Python module (`python3-uno`) and its screens (`libreoffice-uiconfig-writer`); without either,
+  `verify` fails.
 - **The calculator**: its wrapper is set, and 12% of 412,500 is calculated as the gateway calculates: its user, its
   settings, core's own code, through the sandbox. Without LibreOffice Calc, or without the wrapper, `verify` fails.
 - **The gateway**: `/health` reports documents, history and sign-in ready (it reaches Keycloak at
